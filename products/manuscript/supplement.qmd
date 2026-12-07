@@ -1,0 +1,1407 @@
+---
+title: "Supplemental Materials: Modeling the influence of pre-existing titers on influenza vaccine responses across multiple human cohorts"
+subtitle: ""
+author: " "
+date: "`r Sys.Date()`"
+format:
+  docx: 
+    toc: true
+    number-sections: true
+    reference-doc: "assets/template.docx"
+editor: 
+  markdown: 
+    wrap: 72
+    
+crossref:
+  tbl-title: "Supplemental Table"
+  tbl-prefix: "Supplemental Table"
+  fig-title: "Supplemental Figure" 
+  fig-prefix: "Supplemental Figure"
+  
+bibliography: 
+  - "assets/supp-refs.bib"
+  - "assets/manual-refs.bib"
+  - "assets/packages.bib"
+csl: "assets/ama.csl"
+nocite: "@*"
+fig-dpi: 600
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  message = FALSE,
+  error = FALSE,
+  knitr.graphics.error = FALSE
+)
+
+library(yaml, include.only = NULL)
+library(knitr, include.only = NULL)
+library(flextable)
+library(here)
+library(patchwork)
+
+# source(here::here("R/0-set-path.R")) 
+
+source(here::here("products/manuscript/get-tags.R"))
+
+source(here::here("R/4-function-manuscript-fit-flextable-to-page.R")) 
+
+pare_data_og <- readr::read_rds(here::here("data/pare-data.Rds"))  |> 
+  # clean study name
+  dplyr::mutate(
+    study = dplyr::if_else(
+      stringr::str_detect(study, " \\("),
+      stringr::str_replace(study, " \\(", "-") |> 
+        stringr::str_remove("\\)"),
+      study
+    ),
+    study_id = study
+  ) |> 
+  # nest data
+  dplyr::nest_by(
+    study,
+    assay,
+    type,
+    subtype,
+    strain,
+    season,
+    vaccine_type
+  ) |>
+  dplyr::ungroup() |>
+  # add name for subset, and add subset metadata back into "data" column
+  dplyr::mutate(
+    name = paste0(study, "-", assay, "-", strain, "-", season, "-", vaccine_type) |>
+      stringr::str_to_lower() |>
+      stringr::str_replace_all(" ", "-") |>
+      stringr::str_replace_all("/", "-") |>
+      stringr::str_remove_all("\\(") |>
+      stringr::str_remove_all("\\)") |>
+      stringr::str_replace_all("à", "a"),
+    pass_n_check = purrr::map_int(data, \(x) {
+      sum(x$pretiter_log2 > min(x$pretiter_log2, na.rm = TRUE), na.rm = TRUE)
+    }) >= 7, # does subset have at least 6 observations larger than minimal values observed in data
+    n_obs = purrr::map_int(data, nrow), 
+    .before = 1
+  )
+
+pare_data_dropped <- pare_data_og |>
+    dplyr::filter(n_obs <= 7)
+ 
+
+# load data
+pare_data_nested <- readr::read_rds(here::here("data/pare-data-nested-reliability.rds")) |> 
+  dplyr::filter(reliability == 1) |> 
+  dplyr::select(data) 
+
+n_analysis_subsets <- pare_data_nested |> 
+  nrow()
+
+pare_data <- pare_data_nested |>  
+  tidyr::unnest(data)
+
+# the number of pre-post sample pairs used in main analysis
+n_pairs <- pare_data |>
+  tidyr::drop_na(titer_increase_log2) |>
+  nrow() |>
+  prettyNum(big.mark = ",", scientific = FALSE)
+
+# the number of unique seasons across studies
+n_seasons <- pare_data |>
+  dplyr::distinct(season) |>
+  nrow() |>
+  xfun::numbers_to_words()
+
+# the number of unique studies
+n_studies <- pare_data |>
+  dplyr::distinct(study) |>
+  nrow() |>
+  xfun::numbers_to_words()
+
+# the unique subject id (participants) across studies
+n_unique <- pare_data |>
+  dplyr::distinct(track_id) |>
+  dplyr::count() |>
+  dplyr::mutate(
+    n = prettyNum(n, big.mark = ",", scientific = FALSE)
+  ) |>
+  dplyr::pull(n)
+
+# load model contrast results
+mods <- readr::read_rds(here::here("results/output/pre-ti-model-support-table-cauchy-all.rds")) |>
+  dplyr::filter(reliability == "Main")
+
+# total hai subsets
+n_hai <- mods |>
+  dplyr::filter(assay == "HAI", subtype == "Total") |>
+  dplyr::pull(Spline)
+
+# total non-hai subsets
+n_non_hai <- mods |>
+  dplyr::filter(assay == "Non-HAI", subtype == "Total") |>
+  dplyr::pull(Spline) |>
+  sum()
+
+n_mn <- mods |>
+  dplyr::filter(assay == "MN", subtype == "Total") |>
+  dplyr::pull(Spline) 
+
+n_elisa <- mods |>
+  dplyr::filter(assay == "ELISA", subtype == "Total") |>
+  dplyr::pull(Spline) 
+
+# # linear versus sigmoid model contrasts
+# # total number of posterior probability less than 0.05 for RMSE difference being greater than zero
+n_sigmoid_1tail <- mods |>
+  dplyr::filter(subtype == "Total", assay != "Non-HAI") |>
+  dplyr::pull(`Sigmoid_Strict - Nonlinear`) |>
+  stringr::str_extract("^\\d+") |>
+  as.numeric() |>
+  sum(na.rm = TRUE)
+
+# total number of sigmoid models that failed to converge
+n_sigmoid_failed <-  mods |>
+  dplyr::filter(subtype == "Total", assay != "Non-HAI") |>
+  dplyr::select(assay, Sigmoid, Spline) |>
+  dplyr::reframe(failed = Spline - Sigmoid) |> 
+  dplyr::pull(failed) |> 
+  sum() |> 
+  xfun::numbers_to_words()
+
+# spline vs linear model contrasts
+# total number of posterior probability less than 0.05 for RMSE difference being greater than zero
+n_spline_1tail <- mods |>
+  dplyr::filter(subtype == "Total", assay != "Non-HAI") |>
+  dplyr::pull(`Spline_Strict - Nonlinear`) |>
+  stringr::str_extract("^\\d+") |>
+  as.numeric() |>
+  sum(na.rm = TRUE)
+```
+
+{{< pagebreak >}}
+
+# Instructions for reproducing analysis {.unnumbered}
+
+To reproduce our results, first download the archived repo from [Zenodo](https://doi.org/10.5281/zenodo.20140923), or clone from [GitHub](https://github.com/ahgroup/hemme-pare-public).
+
+This is a RAM and CPU intensive workflow. This analysis was run on a MacBook Pro
+(Apple M3 Max chip) with a 16-core CPU and 128 GB RAM and took about 3 hours to
+run entirely. The estimated run-time will depend on the processing power of your
+machine. Reproducibility tests on a Windows 11 machine took about 1.75 hours
+using a Dell Precision 5820 Tower X-Series with Intel(R) Core i9-10900x CPU @
+3.70 GHz with 10 cores and 20 threads and 64 GB RAM. The reproducibility test
+utilized hyperthreads, resulting in 18 logical CPUs.
+
+## 1. Download software {.unnumbered}
+
+Before you can reproduce our results, you will need to install the following
+software requirements.
+
+- RTools is also needed to reproduce on Windows, also available on [CRAN](https://cran.r-project.org/).
+- The RStudio IDE, available from [https://posit.co/download/rstudio-desktop/](https://posit.co/download/rstudio-desktop/). We used version 2026.9.0.174 Autumn Hawkbit.
+- Quarto version 1.8.27, available from [https://quarto.org/](https://quarto.org/).
+- Version 1.2.0 of the [`renv`](https://cran.r-project.org/web/packages/renv/index.html). package for R, available from CRAN.
+
+## 2. Setup `renv` {.unnumbered}
+
+First, the necessary packages must be installed from the `renv` lockfile. To
+restore the project environment using the lockfile, run the command:
+
+```{r, eval = FALSE, echo = TRUE}
+renv::restore()
+```
+
+This installs all required packages and activates the project-specific library.
+If you run into issues setting up `renv`, you may run `renv::deactivate()` and
+manually install packages and run he analysis without using `renv`, but to
+ensure reproducibility, we recommend using the package versions recorded.
+
+## 3. Run the `targets` pipeline {.unnumbered}
+
+The second step is to run the `targets` pipeline, which automates the workflow
+and tracks changes in dependencies to ensure that the outputs remain up to date
+with the latest changes in the workflow.
+
+Run the combined workflow from the project root using `_targets.R`. This
+includes the primary analysis, regression-calibration sensitivity analyses, and
+limit-of-detection (LOD) sensitivity analysis.
+
+Because the full workflow is computationally intensive, we provide two options
+for reproducing the results:
+
+Set the two fitting switches independently before running the pipeline.
+
+- `run_full_analysis` in `_targets.R` controls model fitting for the primary
+  and regression-calibration analyses.
+- `run_full_lod_analysis` in `_targets_sensitivity.R` controls model fitting
+  for the LOD analysis.
+
+Set a switch to `TRUE` to fit the corresponding models or to `FALSE` to use
+the corresponding precomputed model objects in `results/output/`. If those
+objects are unavailable, set the corresponding switch to `TRUE`.
+
+```{r, eval = FALSE}
+targets::tar_make(script = "_targets.R")
+```
+
+Supplemental Table 19 depends on both the primary and LOD summaries.
+The pipeline builds or updates those summaries before generating the table.
+
+The pipeline is not designed to run individually; however, outputs may be
+inspected as shown below.
+
+```{r , eval = FALSE, echo = TRUE}
+targets::tar_load(pare_data) # load target using target name
+data <- targets::tar_read(pare_data) # load target, assign a new name
+```
+
+All code used by the targets pipeline is stored in the `R/` folder. File names
+begin with numbers to help organize and clarify the pipeline structure.
+
+{{< pagebreak >}}
+
+# GitHub supplemental contents {.unnumbered}
+
+The [GitHub](https://github.com/ahgroup/hemme-pare-public) repository contains
+supplementary tables, visualizations, and models outputs, stratified by study
+(`study_i`). 
+
+## Figures {.unnumbered}
+
+assay_group is hai or "non-hai"; 
+model_comparison is "linear-spline-comparison" or "linear-sigmoid-comparison"; 
+study is the study name
+
+-  `results/figures/distribution-plots`- Distributional summaries of titer variables
+are provided as hybrid boxplot/violin/scatterplots is, displaying densities by
+study, vaccine type, assay, and influenza subtype/lineage.
+
+-  `results/figures/fitted-plots/{model_comparison}/{assay_group}/{study}` - Plot of fitted regression lines vs observed data.
+
+-  `results/figures/cv-rmse-plots/{assay_group}/{study}` - Plot of the CV RMSE estimates and 95% CI are represented on the x-axis, and the
+y-axis represents the model. The color represents the model type (linear,
+sigmoid, or natural cubic spline), and the shape represents where or not the
+model corresponds to the natural cubic spline with the optimal degree of freedom
+determined by lowest CV RMSE, with the triangle representing "Yes" and the
+circle representing "No".
+
+-  `results/figures/posterior-delta-plots/{model_comparison}/{assay_group}/{study}` - Plots of the posterior distributions of the mean difference in RMSE
+from the Bayesian resampling analysis comparing linear versus sigmoid or Natural
+cubic spline vs Linear models, where the x axis represents the mean difference (delta)
+and the y axis represents the counts of models.
+
+## Tables {.unnumbered}
+
+- `results/csv-tables/table-geometric-mean-titer.csv` and `results/csv-tables/table-geometric-mean-titer-sens.csv` - CSV files containing tables of geometric mean titers for main and sensitivity analysis.
+
+- `results/csv-tables/table-pre-ti-reliability-1-cv-rmse.csv` and `results/csv-tables/table-pre-ti-cv-rmse-sens.csv` - CSV files containing CV RMSE estimates and standard errors from all
+subsets and models. A tabular depiction of this information is shown in
+@tbl-cv-rmse for the subset models shown in the main text.
+
+- `results/csv-tables/table-pre-ti-reliability-1-posterior-rmse-cauchy.csv` and `results/csv-tables/table-pre-ti-posterior-rmse-sens.csv` - CSV files containing summary of posterior RMSEs and 95% credible
+intervals from Bayesian resampling analysis and model contrast for all subsets
+and models. A tabular depiction of this information is shown in
+@tbl-posterior-delta for the subset models shown in the main text.
+
+Model-specific tables include:
+
+- Model support tables:
+
+`results/manuscript/table-pre-ti-model-support-cauchy-all-{hai|non-hai}-main-{sigmoid|spline}.rds`
+
+{{< pagebreak >}}
+
+# Extended Methods
+
+## Study descriptions
+
+- HK pediatric trial [@cowling2019]: (ClinicalTrials.gov NCT00792051) A randomized-placebo
+controlled trial conducted in Hong Kong among children ages 6 to 17 years old
+who received the trivalent 2009-10 a standard-dose egg-based inactivated
+influenza vaccine (SD-IIV, vaccine brand: Vaxigrip), or saline placebo. Vaccines
+were administered by intramuscular injection. Post-vaccination samples were
+obtained at target of 30 days. Samples were measured by HAI using a lower limit
+of detection (LLOD) of 10. We limited our analysis subset to participants who
+received the influenza vaccine.
+
+- PIVOT [@cowling2020a]: (ClinicalTrials.gov NCT03330132) Potent influenza
+vaccination strategies in older adults (PIVOT): A multi-season randomized
+controlled trial conducted in adults ages 65+ in Hong Kong. Participants were
+randomly assigned to a vaccine strategy in the first year of the study. Vaccines
+included the seasonal formulations for a SD-IIV (vaccine brand: FluQuadri, the
+international brand name for Fluzone), a high-dose egg-based IIV (HD-IIV,
+vaccine brand: Fluzone HD), a cell-based IIV (c-IIV, vaccine brand: Flucelvax),
+a recombinant influenza vaccine (RIV, vaccine brand: Flublok), and a
+MF59-adjuvanted egg-based IIV (a-IIV, vaccine brand: Fluad). Vaccines were
+administered by intramuscular injection. Post-vaccination samples were obtained
+at target of 30 days. Samples were measured by HAI and MN, with HAI data for all
+vaccine components, and MN data for only the A/H3N2 component. Both HAI and MN
+assays used a LLOD of 10. Our analysis is limited to data from the 2017-18
+season.
+
+- URIV [@khurana2019a; @moritzky2022]: (ClinicalTrials.gov NCT03068949) A
+multi-season randomized clinical immunogenicity  trial in healthy adults, mostly
+under 50 years old, in Rochester, New York. Participants were randomly assigned
+to a vaccine group based on prior season vaccination upon enrollment.
+Participants who re-enrolled in sequential seasons were not included in
+randomization again. Vaccines included the seasonal formulations for a SD-IIV
+(vaccine brand: Fluzone), c-IIV (vaccine brand: Flucelvax), and a RIV (vaccine
+brand: Flublok). An additional group, a HD-IIV (vaccine brand: Fluzone HD), was
+added beginning in the 2017-18 season. Vaccines were administered by
+intramuscular injection. Post-vaccination samples for HAI and MN were obtained
+at target of 28 days, and for ELISA at target of 14 days post-vaccination. The
+assays conducted differed by season and influenza subtype or lineage: HAI data
+were available for season 2015-16 through 2018-19 for all vaccine components. MN
+data for A/H1N1 component were available in the 2015-16, 2016-17, and 2018-19
+seasons, and the A/H3N2 component in 2018-19 season. Both HAI and MN assays used
+a LLOD of 10. ELISA data were available for the 2015-16 through 2019-20 seasons,
+with only A/H1N1 and A/H3N2 vaccine components available in the 2018-19 and
+2019-20 seasons.
+
+- FluVac studies (FluVac-PA, FluVac-FL, FluVac-GA, FluVac-CCF [@carlock2019]: An
+ongoing multi-site, multi-seasonal observational immunogenicity  study in
+healthy adults beginning in the 2013-14 season, and in healthy children ages 10
+to 17 years old beginning in the 2017-18 season. The study was conducted at
+sites in Pittsburgh, Pennsylvania (FluVac-PA) and Stuart/ Port St. Lucie,
+Florida (FluVac-FL) from 2013-14 through 2016-17; at the University of Georgia
+in Athens, Georgia (FluVac-GA) since the 2016-17 season; and at the Cleveland
+Clinic (FluVac-CCF) in Florida since the 2023-24 season. Vaccines included the
+seasonal formulations for a SD-IIV (vaccine brand: Fluzone), an intradermal
+egg-based IIV (SD-IIV ID, vaccine brand: Fluzone ID), a HD-IIV (vaccine brand:
+Fluzone HD), a c-IIV (vaccine brand: Flucelvax), an a-IIV (vaccine brand:
+Fluad), and a live attenuated influenza vaccine (LAIV, vaccine brand: Flumist).
+Post-vaccination samples were obtained at a target of 21 or 28 days depending on
+the season. Samples were measured by HAI, using a LLOD of 10. Our analysis was
+limited to data from the 2013-14 to 2024-25.
+
+- Hà Nam [@auladell2022; @fox2022]: An observational immunogenicity  study in
+healthy adults in Hà Nam, Vietnam receiving the 2016-17 seasonal formulation of
+a SD-IIV (vaccine brand: Vaxigrip). These participants belonged to a larger
+cohort and were selected based on prior influenza infection history. Vaccines
+were administered by intramuscular injection. Relevant post-vaccination samples
+were obtained at target of 21 days. Samples were measured by HAI, with a LLOD of
+10. Only data corresponding to the A/H3N2 component were available.
+
+- Mayo [@ovsyannikova2016]: An observational immunogenicity  study in healthy
+adults ages 50 to 75 years old in Rochester, MN receiving the 2010-11 seasonal
+formulation of a SD-IIV (vaccine brand: Fluarix). Samples were assessed by HAI
+assay, with a LLOD of 10. Only data corresponding to the A/H1N1 and A/H3N2
+components were available.
+
+- SysFlu [@tsang2014]: (ClinicalTrials.gov NCT01191853) Systems immunology of
+seasonal and pandemic H1N1 vaccination. An observational study evaluating the
+immunogenicity  of seasonal influenza vaccine with concurrent vaccination with
+pandemic H1N1 vaccine. Participants received both the 2009-10 seasonal
+formulation of a SD-IIV (vaccine brand: Fluvirin) and the 2009 A/H1N1 pandemic
+monovalent egg-based IIV. Post-vaccination samples were obtained at target of 70
+days. Samples were assessed by MN assay, using a LLOD of 20.
+
+## Transforming titer variables
+
+HAI and MN assays, pre- and post-titers were transformed by
+
+$$
+\text{titer}_{\log_2, a} = \log_2\left(\frac{\text{titer}_{\text{inverse}, a}}{5}\right), \text{ where } a \in \{\text{HAI, MN}\}.
+$$ {#eq-titer-hai-mn-log2}
+
+For ELISA, pre- and post-titers were transformed by
+
+$$
+\text{titer}_{\log_2}, _a =\log_2\left(\frac{\text{titer}_{\text{inverse}, a}}{50}\right), \text{ where } a = \text{ELISA}.
+$$ {#eq-titer-elisa-log2}
+
+To calculate the log-transformed titer increase, we take the log2 of the titer
+increase, shown by
+
+$$
+\text{titer increase}_{\log_2, a} = \log_2(\text{titer increase}_{a}), \text{ where } a \in \{\text{HAI, MN, ELISA}\}.
+$$ {#eq-titer-increase-log2}
+
+## Linear model
+
+To examine whether the relationship between pre-vaccination antibodies
+and vaccine response could be adequately explained by a linear trend, we
+fit a linear regression model:
+
+$$
+y = \beta_0 + \beta_1 \cdot x,
+$$ {#eq-linear}
+
+where $y$ is $\text{titer increase}_{\log_2}$, $x$ is
+$\text{pre-titer}_{\log_2}$, $\beta_0$ represents the intercept, and $\beta_1$
+represents the slope.
+
+## Sigmoid model
+
+The four-parameter sigmoid model is given by
+
+$$ 
+y = d + \frac{a - d}{1 + \left( \frac{x}{c} \right)^b}, 
+$$ {#eq-sigmoid}
+
+where $y$ is $\text{titer increase}_{\log_2}$, $x$ is
+$\text{pre-titer}_{\log_2}$. The parameter $c$ is the pre-titer at which the
+fitted response equals $(a + d)/2$. When $b > 0$, the response approaches $a$ as
+$x \to 0^+$ and $d$ as $x \to \infty$. When $b < 0$, these limits are reversed.
+With the other parameters fixed, a larger $|b|$ gives a steeper curve at $c$.
+For $x > 0$, the curve increases when $b(d - a) > 0$ and decreases when 
+$b(d - a) < 0$.
+
+To initialize the sigmoid parameters, we first fit a linear model 
+$y= \beta_0 + \beta_1 x$ within each subset. We used its predictions at the
+minimum and maximum observed log2 pre-titers as the starting values for $a$ and
+$d$, respectively. For each parameter, we sorted half the endpoint prediction,
+the prediction itself, and twice the prediction to obtain the lower bound,
+starting value, and upper bound. We then raised the upper bound if necessary to
+ensure it was at least 0.1 for $a$ and 0 for $d$.
+
+To initialize $c$, we identified the observed responses closest to the
+midpoint of the starting values for $a$ and $d$ and took the median of their
+corresponding log2 pre-titers. We used the larger of this median and 1 as
+the starting value. The bounds for $c$ were one-third and three times that
+starting value.
+
+We chose the sign of $b$ so that the direction of the sigmoid at the
+starting values of $a$ and $d$ matched the sign of the fitted linear slope
+$\beta_1$. The bounds for $b$ were $[0.01, 13]$ for a positive sign and
+$[-13, -0.01]$ for a negative sign. The starting value was the midpoint of
+the selected interval.
+
+A total of `r n_sigmoid_failed` subsets lacked an evaluable
+sigmoid-versus-linear comparison. @fig-sigmoid-parameter-impact illustrates how
+varying each parameter changes the shape of the fitted curve.
+
+```{r}
+#| label: fig-sigmoid-parameter-impact
+#| fig-cap: |
+#|   Impact of varying individual parameters in the 4-parameter logistic model. Each panel shows the effect of varying one parameter of the model while holding the remaining parameters constant. The curves depict the modeled relationship between pre-titer (log2) and titer increase (log2). The parameter $c$ is the log2 pre-titer at which the fitted response equals $(a+d)/2$. When $b > 0$, the fitted response approaches $a$ as $x \to 0^+$ and $d$ as $x \to \infty$. When $b < 0$, these limits are reversed. The parameter $b$ controls the steepness of the curve around $c$. The values of the varied parameter are labeled directly on each curve. The default values for the non-varying parameters are a = 4; d = 1; c = 4; b = 2.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-sigmoid-parameter-impact.png")
+)
+``` 
+
+## Natural cubic spline model
+
+To allow for maximum flexibility in the relationship between pre-titer and
+vaccine-response variables, including potential non-monotonic patterns, we fit
+natural cubic spline models. The complexity of these models is determined by the
+degrees of freedom (DF), which are influenced by the number of knots
+[@wang2021]. Natural cubic splines constrain the relationship beyond the
+boundary knots to being linear, which helps to reduce the influence of outliers
+and stabilize the fit at the extremes of the data. We used the degrees of
+freedom as a tunable parameter for our models, allowing the parameter to take
+integer values from 2 to 6, where fewer degrees of freedom are associated with a
+more parsimonious model.
+
+The natural cubic spline model is given by
+
+$$
+y = \beta_0 + \sum_{j=1}^{k} \beta_j B_j(x),
+$$ {#eq-ncs}
+
+$y$ is $\text{titer increase}_{\log_2}$, $x$ is $\text{pre-titer}_{\log_2}$, $k$
+is the number of natural cubic spline basis functions and equals the selected
+DF, $j$ is the index for each basis function ranging from 1 to $k$, and $B_j$
+are the natural cubic spline basis functions. The model estimates a coefficient
+$\beta_j$ for each basis function and a separate intercept $\beta_0$.
+
+## Possible alternative models
+
+We also considered a piecewise linear model, in which the relationship between
+log2 pre-titer and log2 titer increase linearly declines until reaching a log2
+titer increase of 0, beyond which it remains constant. Although this represents
+a biologically interpretable alternative, we did not formally evaluate this
+model because relatively few subsets had observed pre-titers in the
+range where the plateau would be expected. We therefore prioritized the
+evaluation of alternative functional forms that could be more readily informed
+by the available data.
+
+## Cross-validation
+
+We used five-fold cross-validation with 20 repeats to compare linear, sigmoid,
+and natural cubic spline models within each study subset. For each model, we
+calculated RMSE separately in each hold-out fold and averaged the available fold
+RMSEs. Sigmoid starting values, parameter bounds, and the initial direction of
+the curve were determined from the full subset before cross-validation. For
+natural cubic splines, we selected the degrees of freedom that minimized mean CV
+RMSE and evaluated the selected spline using the same fold assignments. We
+interpret the resulting RMSE differences as comparisons of model forms within
+the observed subsets, conditional on these fitting and tuning choices.
+
+## Bayesian resampling statistics analysis for model evaluation
+
+Bayesian comparison uses available fold estimates with repeat-level random
+intercepts.
+
+For each posterior draw, we computed the difference between the nonlinear and
+linear models separately for the sigmoid and natural cubic spline comparisons:
+
+$$
+\Delta = \mathrm{RMSE}_{m} - \mathrm{RMSE}_{\text{linear}}, \text{ where } m \in \{\text{sigmoid, natural cubic spline}\}.
+$$ {#eq-delta}
+
+Negative values of $\Delta$ indicate lower RMSE for the nonlinear model. The
+broad criterion required a negative posterior mean difference, and the strict
+criterion required $P(\Delta > 0) < 0.05$.
+
+## Model performance evaluation
+
+Our objective was to compare alternative forms for describing the relationship
+between log2 pre-titer and log2 titer increase, rather than to develop an
+optimal model for individual-level prediction. Although the models generally
+captured the overall trends, substantial variability between individuals may
+limit their usefulness for individual-level predictions. While our focus was to
+summarize and describing broad patterns in the data rather than evaluating model
+performance for individual subsets, we additionally report in-sample metrics,
+specifically RMSE, coefficient of determination ($R^2$), and adjusted $R^2$, and
+compare these to the out-of-sample CV RMSE.
+
+$R^2$ is shown by
+$$R^2=\operatorname{cor}(y,\hat y)^2,$$
+and adjusted $R^2$ is computed as 
+$$R^2_{adj}=1-(1-R^2)(n-1)/df_{\mathrm{residual}},$$ 
+
+where $n$ is the number of complete observed–fitted pairs.
+
+The complete table for each individual subset can be found at
+"results/csv-tables/table-cv-rmse-in-sample-metrics.csv" in the GitHub
+repository. Here, we provide a summary of the median, Q1, and Q3 for these
+metrics at the model, assay and subtype level.
+
+## Sensitivity analysis: Limit of detection
+
+To assess the impact of the limit of detection (LOD), we conducted a sensitivity
+analysis by removing observations with pre- or post-titers that were below the
+lower LOD or were measured at the upper LOD, and then fit models to the subset
+of data within the specific detection bounds for HAI and MN. This filtering
+removed titers that were undetectable and those at the highest dilution by assay
+procedure (which were not necessarily the highest observed titers). For data
+coming from assays using a LLOD of 10, this removed values of 5 (0 on log scale)
+and 20480 (12 on log scale). For SysFlu, which used a LLOD of 20, this filtering
+removed titers with values of 10 (1 on log) and 40960 (13 on log scale), but
+no observations at the upper LOD were in the SysFlu data. For HAI and MN, both
+transformed titers had to be in 1-11 range, or for SysFlu MN, in the 2-12 range
+to be included in the sensitivity analysis. Any subsets with fewer than eight
+observations after filtering were removed. ELISA data was not used in this
+sensitivity analysis.
+
+## Sensitivity analysis: Regression-calibration
+
+As sensitivity analysis, we assessed the impact of measurement error in the
+context of mathematical coupling between the outcome and predictor. Because the
+observed log2 pre-titer was used both as the predictor and as a subtracted
+component of log2 titer increase, measurement error in log2 pre-titer could
+induce or strengthen an inverse association through mathematical coupling. We
+therefore conducted a regression-calibration sensitivity analysis to evaluate
+whether accounting for potential baseline measurement error changed the relative
+predictive performance of linear, sigmoid, and natural cubic spline models.
+
+Since replicate values that would allow estimation of measurement error were not
+available, we performed two regression-calibration sensitivity analyses under
+the assumption of moderate and strong measurement error. Specifically, for the
+moderate scenario, we assumed that a +/-1 dilution difference in a hypothetical
+replicate measurement would occur in 25% of repeated measurements, and in 2.5%
+of the observed, measurement error would lead to a +/-2 dilution or larger
+difference. For the strong measurement error, we assumed these values to be 50%
+and 5%. This leads to assumed variances for the measurement error of 0.175 and
+0.35. Reliability, $\lambda$, is defined as
+
+$$
+\lambda = 1 - \frac{\sigma^2_e}{\sigma^2_B}
+$$
+
+Where $\sigma^2_B$ represents observed baseline variance and $\sigma^2_e$ represents the
+baseline error variance.
+
+We estimated the baseline variance in the log2 pre-titer measurements by first
+computing subset-specific log2 pre-titer variances, and then obtaining the
+median of these variances across all subsets for each assay.
+@tbl-median-variance-reliability shows the estimated reliability for each assay
+under the moderate and strong error assumptions using the median variance. Under
+the moderate error assumption, the estimated reliability was 0.94, 0.96, and
+0.88 for HAI, MN, and ELISA respectively, and for the strong error assumption,
+the 0.88, 0.92, and 0.75. To allow for potentially stronger error to impact our
+results, we used assumed reliability values of 0.9 and 0.8 for all assays to
+assess sensitivity under two common measurement-error scenarios.
+
+```{r}
+#| label: tbl-median-variance-reliability
+#| tbl-cap: |
+
+readr::read_rds(
+  here::here("results/manuscript/pre-ti-table-median-variance-reliability-1.rds")
+) |> 
+  flextable::autofit()
+```
+
+The existing analysis using recorded log2 pre-titer and log2 titer increase
+served as the no-adjustment benchmark.
+
+For each assumed reliability ($\lambda$), adjusted pre-titer was calculated as
+
+$$
+X_i^* = \bar X + \lambda (X_{i} - \bar X)
+$$
+
+where ($X_{i}$) is the observed log2 pre-titer and ($\bar X$) is the mean
+of observed log2 pre-titer within the analysis subset ($s$). Adjusted log2
+titer increase was reconstructed as observed log2 post-titer minus adjusted
+pre-titer.
+
+For each scenario, we repeated the existing workflow for the linear, sigmoid,
+and natural cubic spline models and compared nonlinear-minus-linear
+cross-validated RMSE using the same criteria as the main analysis. We evaluated
+changes in model-preference classifications and the distribution of CV RMSE
+differences relative to the no-adjustment benchmark to determine whether the
+principal conclusion regarding linear versus nonlinear predictive performance
+was robust to assumptions about baseline measurement error and its potential
+contribution to mathematical coupling.
+
+## Implementation details
+
+We conducted all analyses using `R`[@ProjectStatisticalComputing] version 4.5.3
+within `RStudio`[@rstudio] version 2026.9.0.174 ("Autumn Hawkbit"). Package
+version control for reproducibility was managed using `renv`[@R-renv]. Relative
+file path handling was done using `here`[@R-here]. The workflow was implemented
+using `targets`[@targets], enabling reproducible pipeline management and
+parallelized execution of tasks, and used `tarchetypes`, `parallel`, and `crew`.
+Data processing and general operations followed a `tidyverse`-centered
+approach[@tidyverse], utilizing select `readr`, `dplyr`, `purrr`, `tibble`,
+`stringr`, `glue`, `tidyr`. Model development and evaluation were conducted
+within the `tidymodels` framework[@tidymodels]. Natural cubic splines were
+implemented using `recipes::step_spline_natural()`, which provides a `parsnip`
+interface to `splines2::naturalSpline()`. We additionally adapted a custom
+nonlinear regression model[@isken2023] within the `parsnip` framework, to fit
+sigmoid response models. Predicted values from sigmoid models were obtained
+using parameter estimates from the fitted model, and confidence intervals were
+calculated via the delta method using the estimated parameter covariance matrix
+and numerically derived gradients (`numDeriv::jacobian()`). Bayesian analysis of
+resampling performance statistics was performed using
+`tidyposterior::perf_mod()`, with `rstanarm` providing an interface to the
+Stan[@stan] probabilistic programming language version 2.32.2. We imposed a
+weakly informative prior for the intercept term (a Student's t-distribution with
+1 degree of freedom, `prior_intercept = rstanarm::student_t(df = 1)`). We used
+four Markov Chain Monte Carlo (MCMC) chains to ensure robust posterior sampling
+and convergence diagnostic (`chains = 4`), with each chain consisting of 5,000
+iterations (`iter = 5000`). We used a seed to ensure the reproducibility of our
+results (`seed = 123`). Data visualization used `ggplot2`, `gghalves`,
+`colorblindr`, `shadowtext`, `gtable`, and, `patchwork`. Tables were generated
+using `flextable` or `gt`. The manuscript and supplementary materials were
+generated using Quarto [@Quarto].
+
+# Results
+
+## Summary of dropped subsets
+
+There were a total of `r pare_data_og |> nrow()` possible data subsets using our
+stratification, of which `r pare_data_dropped |> nrow()` were excluded for
+having fewer than eight observations. @tbl-dropped-subsets shows a summary of
+dropped subsets. Four of these excluded subsets had only one observation, thus
+no model could be fit, while the remaining subsets contained 3, 6, or 7
+observations. We selected a minimum of eight observations to help ensure
+sufficient data for estimating the sigmoid model and tuning natural cubic spline
+models with up to 6 degrees of freedom.
+
+```{r}
+#| label: tbl-dropped-subsets
+#| tbl-cap:  |
+#|   Summary of subsets dropped due to filter out less than eight observations.
+
+pare_data_dropped |> 
+  dplyr::group_by(n_obs) |> 
+  dplyr::count() |> 
+  dplyr::arrange(n_obs) |> 
+  dplyr::rename(
+    n_subsets = n
+  ) |> 
+  flextable::flextable() |> 
+  flextable::theme_box() |>
+  flextable::align(align = "center", part = "all") |> 
+  flextable::autofit()
+```
+
+## Strain summary 
+
+@tbl-who-vaccine-recommendation summarizes the WHO-recommended Northern
+Hemisphere influenza vaccine strains for each season represented in our
+analysis, organized by influenza A subtypes and influenza B lineages. These
+recommendations define the reference strains used for vaccine formulation in
+each season and provide context for interpreting assay strain selection and
+immunogenicity results across studies.
+
+::: {.landscape}
+```{r}
+#| label: tbl-who-vaccine-recommendation
+#| tbl-cap: |
+#|   WHO-recommended Northern Hemisphere influenza vaccine strains by season and subtype/lineage. The table lists the vaccine reference strains recommended by the World Health Organization (WHO) for each influenza season included in the analysis, stratified by influenza A subtypes (A/H1N1, A/H3N2) and B lineages (B/Victoria, B/Yamagata).
+
+readr::read_rds(here::here("results/manuscript/table-who-vaccine-recommendation.rds")) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+
+```
+<!-- ::: -->
+<!-- ::: {.landscape} -->
+@tbl-study-assay-strains presents the assay strains used within each study, with
+rows corresponding to individual studies and columns corresponding to seasonal
+influenza subtypes/lineages. This table allows comparison of study-specific
+assay targets with WHO vaccine recommendations, highlighting concordance or
+differences between vaccine strains and laboratory assay strains across seasons.
+
+```{r}
+#| label: tbl-study-assay-strains
+#| tbl-cap: |
+#|   Strains used as reference strains in assays by study and influenza subtype/ lineage.
+
+readr::read_rds(here::here("results/manuscript/table-study-strains.rds")) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+
+```
+:::
+
+## Sample pairs counts
+
+@tbl-sample-pairs shows a table of the number of pre-vaccination and
+post-vaccination sample pairs for each study and season by assay and influenza
+subtype/ lineage.
+
+::: {.landscape}
+```{r}
+#| label: tbl-sample-pairs
+#| tbl-cap: |
+#|   Counts of pre-post sample pairs by study, season, assay, and influenza subtype/ lineage.
+
+readr::read_rds(
+  here::here("results/manuscript/table-sample-pairs.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+## Cross-validated RMSE
+
+Across each study $\times$ assay $\times$ vaccine type $\times$ season $\times$
+strain, all 100 resampled linear models converged successfully. In contrast,
+some resampled nonlinear models failed to converge, resulting in missing RMSE
+estimates. Specifically, 20 of 314 sigmoid model fits produced fewer than the
+full set of 100 resamples (range: 58–99), and one natural cubic spline model
+selected as optimal was based on 80 successful resamples.
+
+## Optimal degrees of freedom for natural cubic splines
+
+@tbl-ti-opt-df Proportions of optimal degrees of freedom for cross-validated
+natural cubic spline models by subtype and assay.
+
+```{r}
+#| label: tbl-ti-opt-df
+#| tbl-cap: |
+#|   Table of counts and percentages of optimal degrees of freedom for cross-validated natural cubic spline models by subtype and assay. 
+#|   
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-spline-opt-df-1.rds")
+) |>
+  flextable::autofit() |> 
+  function_manuscript_fit_flextable_to_page()
+```
+
+@fig-ti-spline-df-hai and @fig-ti-spline-df-non-hai provides an illustration of
+the degrees of freedom for the optimal natural cubic splines, as identified by
+the lowest cross-validated root mean square error (CV RMSE) for HAI and Non-HAI
+subsets, respectively. The x-axis shows the study, and the y-axis shows the
+degree of freedom of the optimal natural cubic spline. The color indicates the
+vaccine type and shape indicating the results from Bayesian resampling analysis
+where posterior probability less than 0.05 for RMSE difference being greater
+than zero. From the figures, we see that the optimal degree of freedom, based on
+the lowest CV RMSE, was most frequently identified as a minimally flexible
+spline with 2 degrees of freedom.
+
+```{r}
+#| label: fig-ti-spline-df-hai
+#| fig-cap: |
+#|   Plot of optimal spline degrees of freedom by study from HAI subsets. The x-axis shows the study, and the y-axis indicates the degrees of freedom for the optimal natural cubic spline model. Each point represents a model fit, with color indicating the vaccine type and the shape indicating the results from Bayesian resampling model comparisons where posterior probability less than 0.05 for RMSE difference being greater than zero. 
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-spline-df-hai-supplement.png")
+)
+```
+
+```{r}
+#| label: fig-ti-spline-df-non-hai
+#| fig-cap: |
+#|   Plot of optimal spline degrees of freedom by study from non-HAI subsets. The separate facets display results by assay. All other details are as described in @fig-ti-spline-df-hai.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-spline-df-non-hai-supplement.png")
+)
+```
+
+## Complementary figures for PARE examples shown in main text
+
+@fig-ti-fitted-supp-spline-hai shows the corresponding natural cubic spline vs
+linear model comparisons for models shown in `r function_tag(main_tags, "fig-ti-fitted-main-sigmoid-hai")`
+in the main text.
+
+```{r}
+#| label: fig-ti-fitted-supp-spline-hai
+#| fig-cap: |
+#|   Patterns of PARE in HAI data comparing linear versus natural cubic spline fits against observed data. The x-axis shows pre-titer and the y-axis shows titer increase, with both axes on the log2 scale. Color and linetype represent the model, where the orange solid line represents the linear model and the green dot-dashed line represents the natural cubic spline model. The ribbons around the fitted line represent the 95% confidence intervals. The gray dashed lined represents a four-fold increase in titer after vaccination, and the gray long-dashed line represents no change in titer after vaccination. Each point represents a single observation and has been jittered slightly to aid visualization. In the upper right corner of each panel, the cross-validated root mean square error (CV RMSE) with its 95% confidence interval is shown for each model (coded by color), The optimal DF for the natural cubic spline model and the sample size (n) are displayed.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-hai-supplement-1.png")
+)
+```
+
+@fig-ti-fitted-supp-sigmoid-hai shows the corresponding linear versus sigmoid model
+comparisons for models shown in `r function_tag(main_tags, "fig-ti-fitted-main-spline-hai")`
+in the main text.
+
+```{r}
+#| label: fig-ti-fitted-supp-sigmoid-hai
+#| fig-cap: |
+#|   Patterns of PARE in HAI data PARE comparing sigmoid versus linear models against observed data. All other details as described in @fig-ti-fitted-supp-spline-hai.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-hai-supplement-1.png")
+)
+```
+
+@fig-ti-fitted-supp-spline-non-hai shows the corresponding linear versus natural
+cubic spline comparisons for models shown in `r function_tag(main_tags, "fig-ti-fitted-main-sigmoid-non-hai")`
+in the main text.
+
+```{r}
+#| label: fig-ti-fitted-supp-spline-non-hai
+#| fig-cap: |
+#|   Non-HAI examples of patterns of PARE in natural cubic splines versus linear fits. All other details as described in @fig-ti-fitted-supp-spline-hai.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-non-hai-supplement-1.png")
+)
+```
+
+@fig-ti-fitted-supp-sigmoid-non-hai shows the corresponding linear versus
+natural cubic spline comparisons for models shown in `r function_tag(main_tags, "fig-ti-fitted-main-spline-non-hai")`
+in the main text.
+
+```{r}
+#| label: fig-ti-fitted-supp-sigmoid-non-hai
+#| fig-cap: |
+#|   Non-HAI examples of patterns of PARE in sigmoid versus linear fits. All other details as described in @fig-ti-fitted-supp-spline-hai.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-non-hai-supplement-1.png")
+)
+```
+
+## Sigmoid parameters summary
+
+@tbl-ti-sigmoid-parameters shows sigmoid parameter estimates for all subsets
+(including those from natural cubic spline vs linear comparisons) shown in the
+main text.
+
+::: {.landscape}
+```{r}
+#| label: tbl-ti-sigmoid-parameters
+#| tbl-cap: |
+#|   The parameter estimates for sigmoid models for subsets shown in the main text.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-sigmoid-parameter-1.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+## Comparing model performance by CV RMSE across models and degrees of freedom
+
+@tbl-cv-rmse provides a table displaying the CV RMSE results for the linear
+model, and natural cubic spline models with degrees of freedom 2 to 6, for the
+example subset discussed in the main text. The table includes information on
+study, assay, season, influenza subtype/ lineage, strain, vaccine, as well as CV
+RMSE and standard errors for each model.
+
+::: {.landscape}
+```{r}
+#| label: tbl-cv-rmse
+#| tbl-cap: |
+#|   Cross-validated root mean square error (RMSE) and standard errors of linear, sigmoid, and natural cubic spline models for select models shown in main text.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-cv-rmse-table-supplement-1.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+## Posterior delta RMSE
+
+@fig-ti-diff-posterior-sigmoid-hai-main and
+@fig-ti-diff-posterior-spline-hai-main illustrates the posterior distributions
+of the mean difference in RMSE from the Bayesian resampling analysis
+corresponding to Panels A, B, and C in `r function_tag(main_tags,
+"fig-ti-fitted-main-sigmoid-hai")` and `r function_tag(main_tags,
+"fig-ti-fitted-main-spline-hai")`, respectively. Panels A and B represent cases
+were there was not a posterior probability less than 0.05 for RMSE difference
+being greater than zero, as much of the posterior distribution lies
+predominantly to the right of zero. These cases may have center distributions
+that largely overlap zero or may have minimal overlap at zero, but have greater
+than 0.95 of posterior probability greater than zero. The Panel C shows an
+example where the nonlinear model is favored, with the distribution has minimal
+overlap at zero and is mostly less than zero.
+
+```{r}
+#| label: fig-ti-diff-posterior-sigmoid-hai-main
+#| fig-cap: |
+#|  Examples of posterior distributions of the mean difference in cross-validated root mean square error (RMSE) from the sigmoid model minus that from the linear model, based on Bayesian resampling analysis. The x-axis shows the posterior mean delta in RMSE (sigmoid RMSE minus linear RMSE), while the y-axis shows the number of posterior draws. The vertical black dashed line at zero indicates no difference in performance. If the posterior distribution is centered around zero with substantial overlap, there is no clear preference between the models. The nonlinear model is favored when the distribution has minimal overlap at zero and is largely less than zero.
+#|   
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-posterior-delta-sigmoid-hai-manuscript-1.png")
+)
+```
+
+```{r}
+#| label: fig-ti-diff-posterior-spline-hai-main
+#| fig-cap: |
+#|   Posterior distributions of the mean difference in cross-validated root mean square error (RMSE) between the optimal degrees of freedom natural cubic spline model and linear model, based on Bayesian resampling analysis. All other details as described in @fig-ti-diff-posterior-sigmoid-hai-main.
+#|   
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-posterior-delta-spline-hai-manuscript-1.png")
+)
+```
+
+@tbl-posterior-delta presents a table summarizing the Bayesian resampling
+analysis for the example subset described in the main text. The table includes
+information on study, assay, season, influenza subtype or lineage, and strain,
+along with vaccine type. The table reports the mean posterior root mean squared
+error (RMSE) and corresponding 95% credible intervals (CrIs) for linear,
+sigmoid, and natural cubic spline models. Additionally, the posterior
+probability that the difference is greater than zero for each linear versus
+nonlinear comparisons, and indicates which model is favored based on the strict
+criterion. The complete set of results across all model configurations evaluated
+in this analysis is provided in the Supplemental Materials as an CSV file
+"results/csv-tables/table-pre-ti-reliability-1-posterior-rmse-cauchy.csv".
+
+::: {.landscape}
+```{r}
+#| label: tbl-posterior-delta
+#| tbl-cap: |
+#|   Bayesian analysis of resampling statistics from linear and natural cubic spline with optimal degrees of freedom (`deg_free`) comparing posterior distributions of mean cross-validated root mean square errors (RMSEs) with 95% credible intervals predicting titer increase for select models shown in main text.
+
+readr::read_rds(here::here("results/manuscript/table-pre-ti-posterior-delta-supplement-1.rds")) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+
+```
+:::
+
+## Summary of in-sample performance against CV RMSE
+
+```{r}
+fit_summary_prose <- function(ft) {
+  stats <- tibble::as_tibble(ft$body$dataset) |>
+    dplyr::filter(subtype == "Total") |>
+    dplyr::arrange(match(model, c("Linear", "Sigmoid", "Natural cubic spline")))
+
+  with(stats, sprintf(
+    paste(
+      "For %s models, median in-sample $R^2$ was %s,",
+      "median in-sample adjusted $R^2$ was %s,",
+      "median in-sample RMSE was %s log2 units,",
+      "and median CV RMSE was %s log2 units."
+    ),
+    tolower(model), rsq, rsq_adj, rmse, cv_rmse
+  ))
+}
+ft_hai <- readr::read_rds(here::here("results/manuscript/table-pre-ti-model-cauchy-1-median-cv-rmse-in-sample-hai.rds"))
+ft_mn <- readr::read_rds(here::here("results/manuscript/table-pre-ti-model-cauchy-1-median-cv-rmse-in-sample-mn.rds")) 
+ft_elisa <- 
+readr::read_rds(here::here("results/manuscript/table-pre-ti-model-cauchy-1-median-cv-rmse-in-sample-elisa.rds"))
+
+```
+
+@tbl-median-cv-rmse-in-sample-hai summarizes in-sample and cross-validated model
+performance across HAI subsets. Across all models, median CV RMSEs were similar.
+Median in-sample RMSEs were generally lower than median CV RMSEs, with the
+lowest in the natural cubic spline, followed by the sigmoid model. The natural
+cubic spline model had the highest median in-sample $R^2$ and adjusted $R^2$
+compared to the linear and sigmoid models.
+
+B/Yamagata subsets had lower median CV RMSE, lower in-sample RMSEs, and similar
+or larger adjusted $R^2$ relative to influenza A subtypes and B/Victoria.
+
+`r paste(fit_summary_prose(ft_hai), collapse = "\n\n")`
+
+::: {.landscape}
+```{r}
+#| label: tbl-median-cv-rmse-in-sample-hai
+#| tbl-cap: |
+#|   Summary of model performance metrics by assay, subtype/ lineage, and model for HAI subsets. Metrics include cross-validated root mean squared error (CV RMSE) and in-sample metrics: RMSE, coefficient of determination (R2), and adjusted R2. n represents the number of subsets contributing to each row. Results are presented as median [first quartile (Q1), third quartile (Q3)].
+#|   
+
+ft_hai |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+
+
+```
+:::
+
+@tbl-median-cv-rmse-in-sample-mn summarizes in-sample and cross-validated model
+performance across MN subsets. Median CV RMSEs were lowest in linear models.
+Median in-sample RMSEs were generally lower than median CV RMSEs, with the
+lowest in the sigmoid, followed by the natural cubic spline model. The sigmoid
+model had the highest median in-sample $R^2$ followed by natural cubic spline
+model and then the linear model. Median adjusted $R^2$ were for all models was
+0.32.
+
+`r paste(fit_summary_prose(ft_mn), collapse = "\n\n")`
+
+::: {.landscape}
+```{r}
+#| label: tbl-median-cv-rmse-in-sample-mn
+#| tbl-cap: |
+#|   Summary of model performance metrics by assay, subtype/ lineage, and model for MN subsets. All other details as described in @tbl-median-cv-rmse-in-sample-hai.
+#|   
+
+ft_mn |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+@tbl-median-cv-rmse-in-sample-elisa summarizes in-sample and cross-validated model
+performance across ELISA subsets. Median CV RMSEs were lowest in sigmoid models.
+Median in-sample RMSEs were generally lower than median CV RMSEs, with the
+lowest in the natural cubic spline model, followed by the sigmoid. The natural
+cubic spline model had the highest median in-sample $R^2$ and adjusted $R^2$,
+followed by the sigmoid model and then the linear model.
+
+`r paste(fit_summary_prose(ft_elisa), collapse = "\n\n")`
+
+::: {.landscape}
+```{r}
+#| label: tbl-median-cv-rmse-in-sample-elisa
+#| tbl-cap: |
+#|   Summary of model performance metrics by assay, subtype/ lineage, and model for ELISA subsets. All other details as described in @tbl-median-cv-rmse-in-sample-hai.
+#|   
+
+ft_elisa |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+## Sample size patterns and agreement in nonlinear model contrasts
+
+Support for nonlinear PARE relationships was evaluated for robustness by
+assessing variation by sample size and consistency of findings across contrasts
+and assays (@fig-ti-model-support).
+
+Under the broad criterion, subsets favoring the nonlinear model generally had
+similar or larger sample sizes relative to subsets that did not favor the
+nonlinear model. This pattern was also observed under the strict criterion for
+HAI, though in spline comparisons the difference in sample sizes among subsets
+favoring nonlinear models versus those that did not was smaller compared to the
+broad criterion. Sigmoid subsets for ELISA and MN showed the opposite pattern,
+though the differences were small for ELISA subsets.
+
+```{r}
+#| label: fig-ti-model-support
+#| fig-cap: |
+#|   Association between subset sample size (n) and support for nonlinear models (sigmoid on left; natural cubic splines on right), evaluated using two metrics on the x-axis: (i) broad criterion (mean Δ < 0) and (ii) strict criterion (posterior probability less than 0.05 for RMSE difference being greater than zero), stratified by assay (rows). Color indicates whether the nonlinear model was favored or not. Points represent individual subsets; the diamond denotes the mean sample sizes within each group.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-model-support-plot.png")
+)
+```
+
+Next, for each criterion, we assessed agreement between the linear versus
+sigmoid and linear versus natural cubic spline contrasts within each subset.
+Results, shown in  @tbl-ti-model-support-table-across-contrasts, were largely
+consistent: when one contrast favored or did not favor the nonlinear model, the
+other contrast typically showed the same pattern. For HAI subsets, agreement was
+also associated with sample size: subsets where both contrasts favored the
+nonlinear model tended to have larger sample sizes, while discordant subsets had
+the smallest sample sizes under the strict criterion and intermediate sample
+sizes under the broad criterion. Differences across agreement groups were
+smaller in ELISA. In MN, discordant subsets had the largest mean size under the
+broad criterion, although the small number of subsets in some groups limits
+interpretation.
+
+::: {.landscape}
+```{r}
+#| label: tbl-ti-model-support-table-across-contrasts
+#| tbl-cap: |
+#|   Agreement between linear vs sigmoid and linear vs natural cubic spline contrasts under broad and strict criteria, stratified by subtype and assay. Results summarize counts of subsets in which both contrasts either favored the nonlinear model ("Both favored"), did not favor the nonlinear model ("Both not favored"), or were discordant, and mean sample sizes in parentheses.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-across-contrasts-main.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+Finally, we assessed agreement among subsets with multiple assays. Results are
+shown in @tbl-ti-model-support-table-across-assays-both. Under the broad criterion,
+agreement across assays was mixed for both the sigmoid and natural cubic spline
+analyses, with discordant results common for A/H1N1 and B/Victoria, and "Both
+not favored" results more common for A/H3N2. "Both favored" results were
+uncommon across both nonlinear contrasts. Under the strict criterion, agreement
+tended to improved, with more "Both not favored" results and no "Both favored"
+results. Importantly, these comparisons may reflect differences in participant
+composition, as assays were not always performed on the same individuals within
+a subset.
+
+::: {.landscape}
+```{r}
+#| label: tbl-ti-model-support-table-across-assays-both
+#| tbl-cap: |
+#|   Agreement across assays for whether the nonlinear model was favored in the linear versus nonlinear model contrasts under the broad and strict criteria. Results are summarized by influenza subtype and assay combination.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-across-assays-both-main.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+## Sensitivity analysis: Assessing impact of the limit of detection
+
+To evaluate the impact of measurements at the limit of detection (LOD), we
+performed a sensitivity analysis by refitting all models to the subset of HAI
+and MN data for which neither the pre- nor post-titer were outside the specific
+detection bounds. We found that results were consistent with those of our
+primary analysis, with only limited evidence of nonlinear support. Relative to
+the primary analysis, a smaller percentage of nonlinear models were favored
+under the broad criterion, while a slightly larger percentage were favored under
+the strict criterion. Details are shown in the
+@tbl-model-support-both-hai-lod-sens to
+@tbl-model-support-both-mn-lod-sens.
+
+::: {.landscape}
+### LOD: Comparing linear and nonlinear models to evaluate PARE in HAI data
+
+```{r}
+#| label: tbl-model-support-both-hai-lod-sens
+#| tbl-cap: |
+#|   Sensitivity analysis: Summary of Bayesian resampling analysis of nonlinear minus linear model contrasts, by subtype/ lineage for HAI subsets, using broad or strict criteria to indicate a preference for nonlinear or linear models. Table is summarized as counts of contrasts meeting the condition where the: i) Nonlinear model is favored by broad criterion (mean RMSE difference < 0), ii) Nonlinear model is favored by strict criterion (posterior probability less than 0.05 for RMSE difference being greater than zero), or iii) Linear model is favored by strict criterion (posterior probability greater than 0.95 for RMSE difference being greater than zero). The "Total" column represents the number of subsets by row. The percentages for each summary metric were computed using the "Total" column and were rounded to the nearest whole number.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-lod-sens-hai-main-both-sens.rds"
+           )
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+
+### LOD: Comparing linear and nonlinear models to evaluate PARE in MN data
+
+```{r}
+#| label: tbl-model-support-both-mn-lod-sens
+#| tbl-cap: |
+#|  Sensitivity analysis (LOD): Summary of Bayesian resampling analysis of nonlinear minus linear model contrasts, by subtype/ lineage for MN subsets, using broad or strict criteria to indicate a preference for nonlinear or linear models. All other details as described in @tbl-model-support-both-hai-lod-sens.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-lod-sens-non-hai-main-both-sens.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+
+### LOD: Sample size patterns and agreement in nonlinear model contrasts
+
+```{r}
+#| label: fig-ti-model-support-sens
+#| fig-cap: |
+#|   Sensitivity analysis (LOD): Removing HAI and MN observations below the LLOD and at ULOD. Association between subset sample size (n) and support for nonlinear models (sigmoid on left; natural cubic splines on right), evaluated using two metrics on the x-axis: (i) broad criterion (mean Δ < 0) and (ii) strict criterion (posterior probability less than 0.05 for RMSE difference being greater than zero), stratified by assay (rows). Color indicates whether the nonlinear model was favored or not. Points represent individual subsets; the diamond denotes the mean sample sizes within each group.
+
+knitr::include_graphics(
+  here::here("results/manuscript/fig-pre-ti-model-support-plot-sens.png")
+)
+```
+
+```{r}
+#| label: tbl-ti-model-support-table-across-contrasts-lod-sens
+#| tbl-cap: |
+#|   Sensitivity analysis (LOD): Agreement between linear versus sigmoid and linear versus natural cubic spline contrasts under broad and strict criteria, stratified by subtype and assay for sensitivity analysis. All other details are as described in @tbl-ti-model-support-table-across-contrasts.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-lod-sens-across-contrasts-main-sens.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+```{r}
+#| label: tbl-ti-model-support-table-across-assays-both-lod-sens
+#| tbl-cap: |
+#|   Sensitivity analysis (LOD): Agreement across assays for whether the nonlinear model was favored in the linear versus nonlinear model comparisons under the broad and strict criteria. All other details are as described in @tbl-ti-model-support-table-across-assays-both.
+
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-lod-sens-across-assays-both-main-sens.rds")
+) |>
+  flextable::autofit() |> 
+  function_manuscript_fit_flextable_to_page()
+```
+
+### LOD: Primary analysis versus LOD sensitivity support
+
+@tbl-ti-model-support-primary-lod compares broad and strict support for
+nonlinear models in the primary and LOD analyses. The number of evaluable
+subsets dropped after LOD filtering. This sensitivity analysis showed that broad
+criterion support decreased in HAI and increased in MN subsets, while strict
+criterion support increased in both assays. Strict criterion support increased
+by less than one percentage point in HAI. In MN, strict criterion support
+increased from 2 to 5 of 22 sigmoid comparisons and from 0 to 2 of 22 spline
+comparisons. The small number of MN comparisons meeting the strict criterion
+limits interpretation of these increases.
+
+```{r}
+#| label: tbl-ti-model-support-primary-lod
+#| tbl-cap: |
+#|   Sensitivity analysis (LOD): Support for nonlinear models in the primary and LOD sensitivity analyses showing the number of comparisons favoring the nonlinear model out of the total evaluable comparisons for each assay and each nonlinear versus linear model contrast. Broad criteria required a negative posterior mean difference in CV RMSE. Strict criteria required $(P(\Delta>0)<0.05)$, where $(\Delta)$ is the nonlinear model’s CV RMSE minus the linear model’s CV RMSE.
+#|   
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-primary-lod.rds")
+) |>
+  flextable::autofit() |> 
+  function_manuscript_fit_flextable_to_page()
+```
+
+## Sensitivity analysis: Regression-calibration (RC)
+
+To assess the impact of mathematical coupling between pre-titer and titer
+increase in the presence of measurement error, we conducted a regression
+calibration sensitivity analysis assuming reliability values of 0.8 and 0.9,
+representing increasingly lower levels of measurement error. Overall, our
+findings were largely robust to reduced measurement reliability, with the
+percentages of nonlinear models favored under the broad and strict criteria
+remaining within a few percentage points of the primary analysis in most cases.
+@tbl-model-support-reliability-hai and @tbl-model-support-reliability-non-hai
+summarizes the findings from the reliability sensitivity analysis.
+
+### RC: Comparing linear and nonlinear models to evaluate PARE in HAI data
+
+@fig-ti-fitted-main-sigmoid-hai-0.8 to @fig-ti-fitted-main-spline-hai-0.9 show
+fitted versus regression-calibration adjusted data with reliability of 0.8 and
+0.9, indicating assumptions decreasing measurement error for HAI examples.
+Most fits appear similar after adjusted, though the adjustment shifted the range
+of the data, this had minimal impacted adjusted CV RMSEs.
+
+```{r}
+#| label: fig-ti-fitted-main-sigmoid-hai-0.8
+#| fig-cap: |
+#|   Sensitivity analysis (RC): Strong error variance with assumed reliability of 0.8. Patterns of PARE in HAI data comparing linear versus sigmoid fits against data. All other details as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-hai-manuscript-0.8.png")) 
+```
+
+```{r}
+#| label: fig-ti-fitted-main-sigmoid-hai-0.9
+#| fig-cap: |
+#|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in HAI data comparing linear versus sigmoid fits against data. All other details as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-hai-manuscript-0.9.png"))
+```
+
+```{r}
+#| label: fig-ti-fitted-main-spline-hai-0.8
+#| fig-cap: |
+#|   Sensitivity analysis (RC): Strong error variance with assumed reliability of 0.8. Patterns of PARE in HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-hai-manuscript-0.8.png")) 
+```
+
+```{r}
+#| label: fig-ti-fitted-main-spline-hai-0.9
+#| fig-cap: |
+#|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-hai-manuscript-0.9.png"))
+```
+
+::: {.landscape}
+```{r}
+#| label: tbl-model-support-reliability-hai
+#| tbl-cap: |
+#|   Sensitivity analysis (RC): Summary of Bayesian resampling analysis comparisons of nonlinear minus linear models for HAI subsets from main analysis and assumed reliability values 0.9 (moderate error) and 0.8 (strong error). All other details are as described in @tbl-model-support-both-hai-lod-sens.
+#|   
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-all-hai-reliability.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+### RC: Comparing linear and nonlinear models to evaluate PARE in non-HAI data
+
+@fig-ti-fitted-main-sigmoid-non-hai-0.8 to @fig-ti-fitted-main-spline-non-hai-0.9 show
+fitted versus regression-calibration adjusted data with reliability of 0.8 and
+0.9, indicating assumptions decreasing measurement error for non-HAI examples.
+
+```{r}
+#| label: fig-ti-fitted-main-sigmoid-non-hai-0.8
+#| fig-cap: |
+#|  Sensitivity analysis (RC): Strong error variance with assumed reliability of 0.8. Patterns of PARE in non-HAI data comparing linear versus sigmoid fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-non-hai-manuscript-0.8.png"))
+```
+
+```{r}
+#| label: fig-ti-fitted-main-sigmoid-non-hai-0.9
+#| fig-cap: |
+#|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in non-HAI data comparing linear versus sigmoid fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-non-hai-manuscript-0.9.png"))
+```
+
+```{r}
+#| label: fig-ti-fitted-main-spline-non-hai-0.8
+#| fig-cap: |
+#|  Strong error variance with assumed reliability of 0.8. Patterns of PARE in non-HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-non-hai-manuscript-0.8.png"))
+```
+
+```{r}
+#| label: fig-ti-fitted-main-spline-non-hai-0.9
+#| fig-cap: |
+#|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in non-HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-non-hai-manuscript-0.9.png"))
+```
+
+::: {.landscape}
+```{r}
+#| label: tbl-model-support-reliability-non-hai
+#| tbl-cap: |
+#|   Sensitivity analysis (RC): Summary of Bayesian resampling analysis comparisons of nonlinear minus linear models for non-HAI subsets from main analysis and assumed reliability values of 0.9 (moderate error) and 0.8 (strong error). All other details are as described in @tbl-model-support-both-hai-lod-sens.
+#|   
+readr::read_rds(
+  here::here("results/manuscript/table-pre-ti-model-support-cauchy-all-non-hai-reliability.rds")
+) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
+```
+:::
+
+# References {.unnumbered}
+::: {#refs}
+:::

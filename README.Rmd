@@ -1,0 +1,573 @@
+---
+title: "readme"
+output: html_document
+date: "`r Sys.Date()`"
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+# About this project
+
+All data and code necessary for reproducing the results of. "Modeling
+the shape of influenza antibody responses dependent on pre-existing
+titers across multiple vaccination cohorts" are including in the GitHub
+repo. This project uses `renv` for dependency management and uses
+`targets` to implement the pipeline.
+
+# Reproducing results
+
+## 1. Setup `renv`
+
+First, the necessary packages must be installed from the `renv`
+lockfile. To restore the project environment using the lockfile, run the
+command:
+
+```{r, eval = FALSE}
+renv::restore()
+# renv::rebuild() # if restore fails, try rebuild
+```
+
+This installs all required packages and activates the project-specific
+library.
+
+## 2. Running the `targets` pipeline
+
+The second step is to run the `targets` pipeline.
+
+Because the full workflow is computationally intensive, we provide two
+options for reproducing the results:
+
+- `_targets.R`: Executes the main pipeline. Set object
+  `run_full_analysis` (line 1) as TRUE/FALSE. If TRUE, then it will run
+  the entire pipeline, including model fitting. This reproduces the full
+  analysis but requires substantial compute time. If FALSE, then it will
+  skip the model fitting step by loading pre-computed `.xz` model
+  objects, and then runs the remaining steps. This substantially reduces
+  computational burden.
+
+```{r targets-full, eval = FALSE}
+targets::tar_make(script = "_targets.R")
+```
+
+- `_targets_sensitivity.R`: Executes the sensitivity analysis. Set
+  object `run_full_analysis` (line 1) as TRUE/FALSE. If TRUE, then it
+  will run the entire pipeline, including model fitting. This reproduces
+  the full analysis but requires substantial compute time. If FALSE,
+  then it will skip the model fitting step by loading pre-computed `.xz`
+  model objects, and then runs the remaining steps. This substantially
+  reduces computational burden.
+
+```{r targets-compiled, eval = FALSE}
+targets::tar_make(script = "_targets_sensitivity.R")
+```
+
+Both pipelines share a common `_targets/` folder. All output files are
+written to the `results/` folder/subfolders.
+
+### Performance notes
+
+This is a RAM and CPU intensive workflow. This analysis was run on a
+MacBook Pro (Apple M3 Max chip) with a 16-core CPU and 128 GB RAM, and
+took about an hour to run entirely. The estimated run-time will depend
+on the processing power of your machine. Reproducibility tests on a
+Windows 11 machine took about 1.75 hours using a Dell Precision 5820
+Tower X-Series with Intel(R) Core i9-10900x CPU \@ 3.70 GHz with 10
+cores and 20 threads and 64 GB RAM. The reproducibility test utilized
+hyperthreads, resulting in 18 logical CPUs. All of the scripts used in
+the targets pipeline are stored in the folder 'R'.
+
+### Inspecting `targets` objects or functions
+
+The workflow is fully automated using the `targets` framework. After
+initiating the pipeline with `targets::tar_make()`, all downstream
+steps-- including data processing, model fitting (if applicable), and
+generation of plots and tables-- are executed without manual
+intervention. All outputs (figures, tables, and intermediate objects)
+are defined as targets and are built according to the pipeline’s
+dependency graph.
+
+Although individual analysis scripts and functions are not intended to
+be executed manually, they can be run interactively by first loading the
+required objects and functions into the environment.
+
+Once one of the `_targets.R` pipelines has been executed, you can load
+objects from the pipeline into your environment using targets. For
+example:
+
+```{r, eval = FALSE}
+targets::tar_load(pare_data)
+targets::tar_load(ti_data_preds)
+```
+
+This loads the specified targets into the global environment, enabling
+ad hoc exploration without re-running the full pipeline.
+
+# Project structure
+
+- All analysis code is located in the `R/` directory.
+- All data files are located in the `data/` directory.
+- All results are located in the `results` directory.
+- The manuscript and supplemental materials are located in the
+  `products/manuscript` folder.
+
+
+## Data preparation 
+#### [0-set-path.R](R/0-set-path.R){target="_blank"}
+
+- Set paths to various folders.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/0-set-path.R", line = 1) |> invisible()
+```
+
+#### [function_data_nest](R/0-function-data-nest.R){target="_blank"}
+
+- Nests data by study x assay x vaccine_type x season x strain.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/0-function-data-nest.R", line = 1) |> invisible()
+```
+
+#### [function_data_strain](R/0-function-data-strain.R){target="_blank"}
+
+- Extracts all unique strains.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/0-function-data-strain.R", line = 1) |> invisible()
+```
+
+## Descriptive tables and summaries
+#### [function_table_study_summary](R/4-function-manuscript-table-study-summary.R){target="_blank"}
+
+- Creates a summary table of study characteristics.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-study-summary.R", line = 1) |> invisible()
+```
+
+#### [function_table_strains](R/0-function-table-strains.R){target="_blank"}
+
+- Creates a table of assay strains used across studies.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-distribution.R", line = 1) |> invisible()
+```
+
+#### [function_table_who_recommendation](R/4-function-manuscript-table-who-recommendations.R){target="_blank"}
+
+- Create a table summarizing WHO vaccine/strain recommendations.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-who-recommendations.R", line = 1) |> invisible()
+```
+
+#### [function_table_sample_pairs](R/4-function-manuscript-table-sample-pairs.R){target="_blank"}
+
+- Creates table of pre-post sample pairs by study and assay.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-sample-pairs.R", line = 1) |> invisible()
+```
+
+#### [function_table_gmt](R/3-function-csv-gmt.R){target="_blank"}
+
+- Computes geometric mean titers (GMTs) makes result table.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-csv-gmt.R", line = 1) |> invisible()
+```
+
+## Model specification and fitting
+
+#### [setup_nonlinear_reg](R/1-function-model-1-set-parsnips-nls.R){target="_blank"}
+
+- Setups up custom parsnip model.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/1-function-model-1-set-parsnips-nls.R", line = 1) |> invisible()
+```
+
+#### [function_nls_preds](R/1-function-model-2-nls-preds.R){target="_blank"}
+
+- Computes predictions and 95% CI for sigmoid model. 
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/1-function-model-2-nls-preds.R", line = 1) |> invisible()
+```
+
+#### [function_model_lm_sigmoid_ncs](R/1-function-model-3-lm-sigmoid-ncs.R){target="_blank"}
+
+- Core per‑dataset fitter: prepares data, fits 3 model families (linear, sigmoid , natural cubic spline), collects predictions, CV RMSEs, runs tidyposterior resampling (posterior RMSE and contrasts) and returns a structured result list.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/1-function-model-3-lm-sigmoid-ncs.R", line = 1) |> invisible()
+```
+
+#### [function_model_fit](R/1-function-model-4-orchestrate.R){target="_blank"}
+
+- Orchestrator for model fitting function.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/1-function-model-4-orchestrate.R", line = 1) |> invisible()
+```
+
+#### [function_model_combine](R/1-function-model-5-combine-final.R){target="_blank"}
+
+- Compiles individual splits and stores in one object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/1-function-model-5-combine-final.R", line = 1) |> invisible()
+```
+
+## Extract results
+
+#### [function_extract_cv_rmse](R/2-function-extract-cv-rmse.R){target="_blank"}
+
+- Extracts CV RMSEs from model results object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/2-function-extract-cv-rmse.R", line = 1) |> invisible()
+```
+
+#### [function_make_cv_rmse_model_summary](R/3-function-make-cv-rmse-model-summary.R){target="_blank"}
+
+- Makes CV RMSE models summary.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-make-cv-rmse-model-summary.R", line = 1) |> invisible()
+```
+
+#### [function_extract_tidy](R/2-function-extract-tidy.R){target="_blank"}
+
+- Extracts model coefficients from model results object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/2-function-extract-tidy.R", line = 1) |> invisible()
+```
+
+#### [function_extract_posterior_rmse_summary](R/2-function-extract-posterior-rmse-summary.R){target="_blank"}
+
+- Extracts posterior rmse summary from model results object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/2-function-extract-posterior-rmse-summary.R", line = 1) |> invisible()
+```
+
+#### [function_extract_posterior_delta](R/2-function-extract-posterior-delta.R){target="_blank"}
+
+- Extracts posterior delta from model results object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/2-function-extract-posterior-delta.R", line = 1) |> invisible()
+```
+
+#### [function_extract_posterior_delta_summary](R/2-function-extract-posterior-delta-summary.R){target="_blank"}
+
+- Extracts posterior delta summary from model results object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/2-function-extract-posterior-delta-summary.R", line = 1) |> invisible()
+```
+
+#### [function_make_model_summary](R/3-function-make-model-summary.R){target="_blank"}
+
+- Makes model summary.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-make-model-summary.R", line = 1) |> invisible()
+```
+
+## Results tables
+
+#### [function_csv_cv_rmse_summary](R/3-function-csv-cv-rmse-summary.R){target="_blank"}
+
+- Summarize cross‑validation RMSE (fold-level and aggregated summaries, group comparisons).
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-csv-cv-rmse-summary.R", line = 1) |> invisible()
+```
+
+#### [function_csv_posterior_rmse](R/3-function-csv-posterior-rmse.R){target="_blank"}
+
+- Creates table of posterior RMSE results (means, credible intervals).
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-csv-posterior-rmse.R", line = 1) |> invisible()
+```
+
+#### [function_table_posterior_delta](R/4-function-manuscript-table-posterior-delta.R){target="_blank"}
+
+- Creates posterior delta table.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-posterior-delta.R", line = 1) |> invisible()
+```
+
+#### [function_table_model_support](R/4-function-manuscript-table-model-support.R){target="_blank"}
+
+- Creates model-support summary tables.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-model-support.R", line = 1) |> invisible()
+```
+
+#### [function_table_sigmoid_parameter](R/3-function-manuscript-table-sigmoid-parameter.R){target="_blank"}
+
+- Creates table of sigmoid model coefficients.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-sigmoid-parameter.R", line = 1)
+```
+
+## Results figures
+
+### Descriptive plots 
+#### [function_plot_distribution](R/3-function-plot-distribution.R){target="_blank"}
+
+- Plot distributions of titers variables (boxplot/ scatter/ violin) with stratification helpers. Saves plots.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-distribution.R", line = 1) |> invisible()
+```
+
+### Fitted vs. observed plots
+
+#### [function_plot_fit](R/3-function-plot-fitted.R){target="_blank"}
+
+- Constructs a ggplot combining observed data, model predictions, and confidence intervals, with assay-specific scaling and annotations for CV RMSE, sample size, and (optionally) spline degrees of freedom.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-fitted.R", line = 1) |> invisible()
+```
+
+#### [function_patchwork_plot_fitted](R/3-function-plot-fitted.R){target="_blank"}
+
+- Assembles grouped fitted plots into patchwork layouts (separately for spline and sigmoid comparisons), applying dynamic grid sizing and annotated titles/subtitles/captions.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-fitted.R", line = 290) |> invisible()
+```
+
+#### [function_plot_patchwork_fitted_plots](R/3-function-plot-fitted.R){target="_blank"}
+
+- Executes the full pipeline by generating fitted plots for each model type, organizing them into groups, constructing patchwork panels across sample size strata, and returning both individual and combined plot outputs.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-fitted.R", line = 383) |> invisible()
+```
+
+### CV RMSE plots 
+
+#### [function_nest_model_cv_rmses](R/3-function-plot-cv-rmse.R){target="_blank"}
+
+- Groups CV RMSE results by study and experimental factors, nests them into list-columns, standardizes identifiers, and propagates grouping metadata back into each nested dataset.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-cv-rmse.R", line = 1)
+```
+#### [function_plot_cv_rmse](R/3-function-plot-cv-rmse.R){target="_blank"}
+
+- Generates a ggplot of cross-validated RMSE values with confidence intervals, comparing models and highlighting optimal tuning via aesthetics and constrained x-axis scaling.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-cv-rmse.R", line = 79) |> invisible()
+```
+
+#### [function_patchwork_plot_cv_rmse](R/3-function-plot-cv-rmse.R){target="_blank"}
+
+- Aggregates individual RMSE plots into dynamically sized patchwork layouts with shared guides and annotated titles based on grouping structure.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-cv-rmse.R", line = 155) |> invisible()
+```
+
+#### [function_plot_patchwork_cv_rmse_plots](R/3-function-plot-cv-rmse.R){target="_blank"}
+
+- Orchestrates the full pipeline by creating individual RMSE plots, grouping them, assembling patchwork panels across sample size strata, and returning both individual and combined outputs.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-cv-rmse.R", line = 233) |> invisible()
+```
+
+### Posterior delta plots
+
+#### [function_normalize_posterior_delta_data](R/3-function-plot-posterior-delta.R){target="_blank"}
+
+- Standardizes posterior delta inputs by coercing various list/data-frame structures into a single tidy tibble format.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 1) |> invisible()
+```
+
+#### [function_mark_empty_posterior_plot](R/3-function-plot-1-posterior-delta.R){target="_blank"}
+
+- Tags a ggplot object with a custom class to explicitly mark it as representing empty posterior data.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 23) |> invisible()
+```
+
+#### [function_is_empty_posterior_plot](R/3-function-plot-posterior-delta.R){target="_blank"}
+
+- Identifies whether a plot has been flagged as an empty posterior delta plot via class inheritance.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 28) |> invisible()
+```
+
+#### [function_plot_posterior_delta](R/3-function-plot-posterior-delta.R){target="_blank"}
+
+- Cleans and harmonizes posterior delta data, constructs histogram-based comparison plots for model contrasts (sigmoid vs linear and spline vs linear), and handles missing data by generating placeholder plots.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 32) |> invisible()
+```
+
+#### [function_plot_patchwork_posterior_delta](R/3-function-plot-posterior-delta.R){target="_blank"}
+
+- Combines posterior delta plots into patchwork layouts after filtering out empty plots and applies group-level annotations.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 173) |> invisible()
+```
+
+#### [function_plot_patchwork_posterior_delta_plots](R/3-function-plot-posterior-delta.R){target="_blank"}
+
+- Executes the full workflow by generating posterior delta plots per unit, organizing them into groups, assembling patchwork panels across sample size strata, and returning both individual and combined outputs.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 273) |> invisible()
+```
+
+#### [function_plot_spline_degs](R/3-function-manuscript-plot-spline-degs.R){target="_blank"}
+
+- Filters and processes spline model summaries to visualize optimal degrees of freedom by study, assay, and vaccine type, producing and saving separate boxplot-based figures for HAI and non-HAI assays.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-plot-spline-degs.R", line = 1) |> invisible()
+```
+
+### Manuscript/supplemental figures and tables
+
+#### [function_plot_concept_figures](R/4-function-manuscript-plot-concept-pare.R){target="_blank"}
+
+- Creates concept figures of PARE shape and impact of varying sigmoid parameters used in the manuscript/ supplement.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-plot-concept-pare.R", line = 1) |> invisible()
+```
+
+#### [function_manuscript_plot_key](R/4-function-manuscript-plot-key.R){target="_blank"}
+
+- Names and indices of plots used in manuscript/ supplement.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-plot-key.R", line = 1) |> invisible()
+```
+
+#### [function_manuscript_fit_flextable_to_page](R/4-function-manuscript-fit-flextable-to-page.R){target="_blank"}
+
+- Fits flextable to width of docx.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-fit-flextable-to-page.R", line = 1) |> invisible()
+```
+
+#### [function_manuscript_fitted_figures](R/4-function-manuscript-plot-fitted.R){target="_blank"}
+
+- Generates subset of fitted plots used in manuscript.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-plot-fitted.R", line = 1) |> invisible()
+```
+
+#### [function_manuscript_posterior_delta_figures](R/4-function-manuscript-plot-posterior-delta.R){target="_blank"}
+
+- Generates subset of posterior delta plots used in manuscript.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-plot-posterior-delta.R", line = 1) |> invisible()
+```
+
+#### [function_manuscript_cv_rmse_table](R/4-function-manuscript-table-cv-rmse.R){target="_blank"}
+
+- Generates CV RMSE table for subset of models used in manuscript.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-cv-rmse.R", line = 1) |> invisible()
+```
+
+#### [function_manuscript_posterior_delta_table](R/4-function-manuscript-table-posterior-delta.R){target="_blank"}
+
+- Generates posterior delta table for subset of models used in manuscript.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-posterior-delta.R", line = 1) |> invisible()
+```
+
+## Utilities/ helpers
+
+#### [function_dirs_create_results](R/0-function-dirs-create-results.R){target="_blank"}
+
+- Creates/ checks that results folders and subfolders exist
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/0-function-dirs-create-results.R", line = 1) |> invisible()
+```
+
+#### [function_dirs_remove_lib](R/5-function-dirs-remove-lib.R){target="_blank"}
+
+- Removes empty `lib` directories made from taking screenshots of HTML tables.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/5-function-dirs-remove-lib.R", line = 1) |> invisible()
+```
+
+#### [theme_ms](R/0-function-plot-helpers-theme-ms.R){target="_blank"}
+
+- Creates ggplot theme for manuscript figures (fonts, sizes, axis/text defaults, color palettes). Returns a theme object.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/0-function-plot-helpers-theme-ms.R", line = 1) |> invisible()
+```
+
+#### [function_plot_titer_scales](R/3-function-plot-helpers-titer-scales.R){target="_blank"}
+
+- Computes axis scales by assay.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-helpers-titer-scales.R", line = 1) |> invisible()
+```
+
+#### [function_add_plot_ids](R/3-function-plot-helpers-patchwork.R){target="_blank"}
+
+- Standardizes plot identifiers (name) and a cleaned study label (study2), ensuring consistent formatting and prefixing with the specified model.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-helpers-patchwork.R", line = 1) |> invisible()
+```
+
+#### [function_prepare_plot_groups](R/3-function-plot-helpers-patchwork.R){target="_blank"}
+
+- Organizes results into grouped subsets based on sample size (tot_n) and study characteristics, while modifying plot objects to remove redundant y-axes for layout consistency
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-helpers-patchwork.R", line = 30) |> invisible()
+```
+
+#### [save_patchwork_plots](R/3-function-plot-helpers-patchwork.R){target="_blank"}
+
+- Iterates over grouped plot data to dynamically compute dimensions, construct file paths, and save patchwork plots to disk with structured naming and directory organization.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-helpers-patchwork.R", line = 110) |> invisible()
+```
+
+#### [add_tag](R/3-function-plot-helpers-patchwork.R){target="_blank"}
+
+- Annotates a ggplot object with a prominent label tag placed in the top-left corner using layered text rendering for visibility.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/3-function-plot-helpers-patchwork.R", line = 207) |> invisible()
+```

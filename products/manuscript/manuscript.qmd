@@ -1,0 +1,1091 @@
+---
+title: "Modeling the influence of pre-existing titers on influenza vaccine responses across multiple human cohorts"
+subtitle: ""
+author: ""
+date: "`r Sys.Date()`"
+format:
+  docx: 
+    toc: false
+    number-sections: true
+    reference-doc: "assets/template.docx"
+editor: 
+  markdown: 
+    wrap: 72
+crossref:
+  tbl-title: "Table"
+  tbl-prefix: "Table"
+  fig-title: "Figure" 
+  fig-prefix: "Figure"
+bibliography:
+  - "assets/pare-shape.bib"
+  - "assets/manual-refs.bib"
+csl: "assets/ama.csl"
+fig-dpi: 600
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  message = FALSE,
+  error = FALSE,
+  knitr.graphics.error = FALSE
+)
+
+# load packages ---- 
+library(here) # manage relative file paths
+library(readr) # import and export of files
+library(glue) # interpolates strings using {variables}
+library(stringr) # consistent string manipulation functions
+library(tibble) # modern data frame with better printing and subsetting
+library(tidyr) # reshape and tidy data
+library(dplyr) # data manipulation with verbs like filter, mutate, summarize
+library(scales) 
+library(xfun)
+library(flextable) # make tables
+library(yaml, include.only = NULL)
+library(knitr, include.only = NULL)
+
+# source(here::here("R/0-set-path.R"))
+# load function to get 
+source(here::here("products/manuscript/get-tags.R"))
+
+source(here::here("R/4-function-manuscript-fit-flextable-to-page.R")) 
+
+# load data
+pare_data <- readr::read_rds(here::here("data/pare-data-nested-reliability.rds")) |> 
+  dplyr::filter(reliability == 1) |> 
+  dplyr::select(data) |>  
+  tidyr::unnest(data)
+
+# the number of pre-post sample pairs used in main analysis
+n_pairs <- pare_data |>
+  tidyr::drop_na(titer_increase_log2) |>
+  nrow() |>
+  prettyNum(big.mark = ",", scientific = FALSE)
+
+# the number of unique seasons across studies
+n_seasons <- pare_data |>
+  dplyr::distinct(season) |>
+  nrow() |>
+  xfun::numbers_to_words()
+
+# the number of unique studies
+n_studies <- pare_data |>
+  dplyr::distinct(study) |>
+  nrow() |>
+  xfun::numbers_to_words()
+
+# the unique subject id (participants) across studies
+n_unique <- pare_data |>
+  dplyr::distinct(track_id) |>
+  dplyr::count() |>
+  dplyr::mutate(
+    n = prettyNum(n, big.mark = ",", scientific = FALSE)
+  ) |>
+  dplyr::pull(n)
+
+# the number of analysis subsets
+n_analysis_subsets <- pare_data |>
+  dplyr::group_by(study, season, assay, strain, vaccine_type) |>
+  dplyr::reframe(n = 1) |>
+  dplyr::reframe(N = sum(n)) |>
+  dplyr::pull(N)
+
+# load model contrast results
+mods <- readr::read_rds(here::here("results/output/pre-ti-model-support-table-cauchy-all.rds")) |>
+  dplyr::filter(reliability == "Main")
+
+# total hai subsets
+n_hai <- mods |>
+  dplyr::filter(assay == "HAI", subtype == "Total") |>
+  dplyr::pull(Spline)
+
+n_hai_sig <- mods |>
+  dplyr::filter(assay == "HAI", subtype == "Total") |>
+  dplyr::pull(Sigmoid)
+
+# total non-hai subsets
+n_non_hai <- mods |>
+  dplyr::filter(assay == "Non-HAI", subtype == "Total") |>
+  dplyr::pull(Spline) |>
+  sum()
+
+n_mn <- mods |>
+  dplyr::filter(assay == "MN", subtype == "Total") |>
+  dplyr::pull(Spline) 
+
+n_elisa <- mods |>
+  dplyr::filter(assay == "ELISA", subtype == "Total") |>
+  dplyr::pull(Spline) 
+
+# # linear versus sigmoid model contrasts
+# # total number of Posterior PR 95% delta RMSE < 0
+n_sigmoid_1tail <- mods |>
+  dplyr::filter(subtype == "Total", assay != "Non-HAI") |>
+  dplyr::pull(`Sigmoid_Strict - Nonlinear`) |>
+  stringr::str_extract("^\\d+") |>
+  as.numeric() |>
+  sum(na.rm = TRUE)
+
+# total number of sigmoid models that failed to converge
+n_sigmoid_failed <- mods |>
+  dplyr::filter(subtype == "Total", assay != "Non-HAI") |>
+  dplyr::select(assay, Sigmoid, Spline) |>
+  dplyr::reframe(failed = Spline - Sigmoid) |> 
+  dplyr::pull(failed) |> 
+  sum() |> 
+  xfun::numbers_to_words()
+
+# spline vs linear model contrasts
+# total number of Posterior PR 95% delta RMSE < 0
+n_spline_1tail <- mods |>
+  dplyr::filter(subtype == "Total", assay != "Non-HAI") |>
+  dplyr::pull(`Spline_Strict - Nonlinear`) |>
+  stringr::str_extract("^\\d+") |>
+  as.numeric() |>
+  sum(na.rm = TRUE)
+```
+
+**Authors**
+
+-   Hayley Hemme$^{1, 2,\land,*}$ (ORCID: 0009-0002-6609-1390);
+-   Annalise Cramer$^{1, 2}$ (ORCID: 0009-0002-8718-3593);
+-   Benjamin J. Cowling$^{3}$ (ORCID: 0000-0002-6297-7154);
+-   Annette Fox$^{4,5}$ (ORCID: 0000-0002-0565-7146);
+-   Richard B. Kennedy$^{6}$ (ORCID: 0000-0001-6164-4967);
+-   Ted M. Ross$^{7,8}$ (ORCID: 0000-0003-1947-7469);
+-   Andrea J. Sant$^{9}$ (ORCID: 0000-0001-7176-7426);
+-   John S. Tsang$^{10, 11}$ (ORCID: 0000-0003-3186-3047);
+-   Sarah Cobey$^{12}$ (ORCID: 0000-0001-5298-8979);
+-   Ye Shen$^{1}$ (ORCID: 0000-0002-6662-0048);
+-   Andreas Handel$^{1, 2,\land,*}$ (ORCID: 0000-0002-4622-1146)
+
+{{< pagebreak >}}
+
+**Author affiliations**
+
+1.  Department of Epidemiology and Biostatistics, The University of Georgia,
+Athens, GA, USA.
+
+2.  Center for the Ecology of Infectious Diseases, The University of
+Georgia, Athens, GA, USA.
+
+3.  WHO Collaborating Centre for Infectious Disease Epidemiology and
+Control, School of Public Health, LKS Faculty of Medicine, The
+University of Hong Kong, Hong Kong SAR, China.
+
+4.  Department of Infectious Diseases, University of Melbourne, Peter
+Doherty Institute for Infection and Immunity, Melbourne, Australia.
+
+5.  WHO Collaborating Centre for Reference and Research on Influenza,
+Royal Melbourne Hospital, Peter Doherty Institute for Infection and
+Immunity, Melbourne, Australia.
+
+6.  Mayo Vaccine Research Group, Division of General Internal Medicine, Mayo
+Clinic, Rochester, MN, USA.
+
+7.  Center for Vaccines and Immunology, University of Georgia, Athens,
+GA, USA.
+
+8.  Florida Research & Innovation Center, Cleveland Clinic, Port St.
+Lucie, FL, USA.
+
+9. Department of Microbiology and Immunology, University of Rochester Medical
+Center, Rochester, NY, USA.
+
+10. Center for Systems and Engineering Immunology, Departments of
+Immunobiology and Biomedical Engineering, Yale University, New
+Haven, CT, USA.
+
+11. Multiscale Systems Biology Section, Laboratory of Immune System Biology,
+NIAID, NIH, Bethesda, MD, USA.
+
+12. Department of Ecology and Evolution, University of Chicago, Chicago,
+IL, USA.
+
+$\land$ Co-corresponding authors: HH (hayleyhemme\@uga.edu), AH
+(ahandel\@uga.edu)
+
+{{< pagebreak >}}
+
+# Abstract {.unnumbered}
+
+## Background {.unnumbered}
+
+Immunity to influenza accumulates through repeated infection and vaccination.
+While influenza vaccines provide some protection against infection or disease,
+pre-existing antibodies are often associated with reduced antibody responses to
+vaccination. The relationship between log-transformed pre-existing antibody
+titers and response is often assumed to be inversely linear. However,
+alternative patterns such as threshold or non-monotonic effects are also
+biologically plausible. We evaluated the general patterns relating pre-existing
+antibody and response effects in multiple influenza vaccination datasets using a
+flexible statistical modeling framework.
+
+## Methods {.unnumbered}
+
+We analyzed paired pre- and post-vaccination antibody data from multiple
+studies, seasons, and assay types. Linear, sigmoid, and natural cubic spline
+regression models were fit to assess associations between pre-existing titers
+and titer increases. Model performance was evaluated using cross-validated root
+mean square error (RMSE) and Bayesian resampling to evaluate differences in RMSE
+distributions. 
+
+## Results {.unnumbered}
+
+We analyzed data from `r n_unique` participants contributing `r n_pairs` sample
+pairs across `r n_studies` studies spanning `r n_seasons` influenza seasons. In
+total, we evaluated `r n_hai` antibody response patterns for HAI, `r n_mn` for
+MN, and `r n_elisa` for ELISA. Most subsets were adequately described by linear
+models on the log-log scale, and the relationship was typically inverse, such
+that each unit increase in pre-titer was associated with some constant decrease
+in titer increase. Only a minority showed meaningful improvement with nonlinear
+approaches (`r n_sigmoid_1tail` for sigmoid model comparisons and `r n_spline_1tail`
+for natural cubic spline model comparisons). We found that subsets that favored
+nonlinear models on average had larger sample sizes. Together, these findings
+suggest there is limited added value of flexible models, though the ability to
+detect improvements in model fit may have depended, in part, on the amount of
+available data.
+
+## Conclusions {.unnumbered}
+
+Overall, our analysis suggests that linear models are generally sufficient to
+describe the observed relationships in the data, particularly for HAI data,
+though its ability to extrapolate beyond the observed range is limited.
+
+# Keywords {.unnumbered}
+
+influenza, human | influenza vaccines | vaccination | immunogenicity, vaccine | immunity, humoral | regression analysis | secondary data analysis
+
+{{< pagebreak >}}
+
+# Introduction
+
+Immunity to influenza viruses is impacted throughout an individual's lifetime as
+a result of repeated exposures through natural infection and vaccination
+[@ellebedy2018; @fonville2014]. Most currently licensed influenza vaccines
+induce strong serological anti-influenza antibodies responses [@nakaya2011;
+@mishina2025]. Serum antibodies quantified by hemagglutination inhibition assays
+are understood to be an imperfect, but important correlate of protection
+[@hobson1972; @reber2013]. Since influenza viruses undergo ongoing evolution
+[@shao2017], regular vaccination with updated vaccine strains is needed
+[@krammer2018]. Vaccination faces the challenge that individuals with
+pre-existing immunity often mount reduced antibody responses after vaccination,
+as prior immunity, particularly pre-existing strain-specific antibodies, may
+modulate or suppress the activation of *de novo* immune responses
+[@ellebedy2018; @reis2024; @cyster2024], as well as memory responses
+[@reber2015; @cyster2024]. This phenomenon contributes to the frequently
+observed inverse relationship between pre-vaccination antibody levels and the
+magnitude of vaccine-induced antibody increases [@sasaki2008;
+@ellebedy2018; @richards2020; @moritzky2022; @hansen2021], which has been
+described as the "antibody ceiling effect" [@yu2021; @sherman2020;
+@sullivan2025] and "response blunting" [@oidtman2021]. Here, we refer to these
+patterns as pre-existing antibody and response effects (PARE). We chose this
+terminology to emphasize the full range of possible patterns between
+pre-existing humoral immunity and the observed vaccine response, which could go
+beyond a dampening effect of prior antibodies (@fig-pare-concept).
+
+Studies describing the relationship between pre-existing antibodies and
+vaccine-induced responses frequently assume a linear relationship between
+pre-vaccination titers and titer increase (the ratio of post- to pre-vaccination
+titers) on the log-log scale (@fig-pare-concept; orange solid line)
+[@zaccaro2013; @zhao2022]. The linear model is easily interpretable; however, at
+high pre-titers it can predict titer increases below 1, implying post-titers
+lower than pre-titers, which may be biologically unrealistic. Nonlinear
+relationships may therefore be plausible, including negatively saturating or
+non-monotonic responses. For example, titer increases may decline with
+increasing pre-existing titer and approach a lower asymptote, beyond which
+further increases in pre-titer lead to minimal changes in response. One such
+relationship can be represented by a sigmoid curve. In
+@fig-pare-concept, the sigmoid curve is shown by the light blue two-dashed line.
+More complex relationships may also exist. The green dot-dashed line in
+@fig-pare-concept shows a non-monotonic relation where responses peak at
+intermediate levels of pre-existing antibodies but are reduced at both low and
+high antibody levels. Quantifying the patterns that exist between pre-existing
+titers and vaccine response has important implications in understanding vaccine
+immunogenicity and for optimizing immunization strategies, but many of these
+patterns in this context remain underexplored.
+
+```{r}
+#| label: fig-pare-concept
+#| fig-cap: |
+#|   Potential shapes of pre-existing antibody and responses effects after vaccination. For this schematic, we assume the data comes from HAI assays, however, other assays could lead to similar relations. The x-axis shows pre-titer and the y-axis shows titer increase (ratio of post-titer to pre-titer). Both axes are shown on the log2 scale.
+
+knitr::include_graphics(here::here("results/manuscript/fig-potential-pare-shapes.png"))
+
+```
+
+In this analysis, we conducted a secondary analysis of multiple influenza
+vaccine studies across several seasons. Our aim was to characterize the
+relationship between pre-existing antibody titers and vaccine-induced antibody
+responses using flexible statistical modeling, allowing for the detection of
+linear and nonlinear patterns of the PARE relationship.
+
+# Methods
+
+## Data
+
+### Influenza vaccine data
+
+The data used in this analysis come from multiple previously described influenza
+vaccine studies. Influenza-specific antibody titers were measured by
+hemagglutination inhibition (HAI) assay, microneutralization (MN) assay, or
+enzyme-linked immunosorbent assay (ELISA) depending on the study. Measurements
+were taken from samples collected just prior to influenza vaccination
+(pre-titer) and at some post-vaccination (post-titer) time point that vary by
+study, season, and assay. HAI and MN assays were run in two-fold serial
+dilutions. Most studies conducting these assays used a lower limit of detection
+(LLOD) of 10 and assigned values below the LLOD a value of 5, except SysFlu,
+which began dilutions at 20 and assigned undetectable titers a value of 10. Only
+homologous antibody titers corresponding to the vaccine strain were considered
+in our analysis. Participants who did not receive an influenza vaccine or were
+missing data for either pre- or post-vaccination time points were excluded from
+our analysis. A brief overview of the contributing studies is provided below;
+additional details can be found in the Supplemental Materials and the cited
+references for each study.
+
+HK pediatric trial [@cowling2019]: A randomized placebo-controlled trial in children in
+Hong Kong evaluating immunogenicity of SD-IIV and placebo, with HAI measured at
+~30 days post-vaccination (DPV), here limited to vaccinated participants.
+
+PIVOT [@cowling2020a]: A multi-season randomized trial in older adults in Hong
+Kong comparing multiple influenza vaccine platforms, with HAI and MN assessed
+~30 DPV, here restricted to the 2017-18 season.
+
+Hà Nam [@auladell2022; @fox2022]: An observational study in adults in Vietnam
+receiving SD-IIV during the 2016-17 season, with HAI responses measured 21 DPV,
+here limited to the A/H3N2 component.
+
+Mayo [@ovsyannikova2016]: An observational study in older adults in Rochester,
+MN, evaluating HAI responses to SD-IIV at 28 DPV during the 2010-11 season.
+
+FluVac studies [@carlock2019]: A multi-site, multi-season observational study in
+children and adults across several U.S. locations assessing HAI responses to
+multiple influenza vaccine types at 21 or 28 DPV, here spanning the 2013-14 to
+2024-25 seasons.
+
+URIV [@khurana2019a; @moritzky2022]: A multi-season randomized immunogenicity
+study in adults under 50 in Rochester, NY, evaluating multiple vaccine types
+using HAI, MN, and ELISA assays, as well as T cell assays (not assessed here).
+HAI, MN, and ELISA were measure at 28, 28, and 14 DPV, respectively.
+
+SysFlu [@tsang2014]: An observational study in adults in Bethesda, MD with
+concurrent seasonal SD-IIV and monovalent pandemic A/H1N1 vaccination assessing
+MN responses at 70 DPV.
+
+We stratified the data into subsets by study $\times$ assay $\times$ vaccine
+type $\times$ season $\times$ strain. Analysis subsets with fewer than eight
+observations were removed, and this led to 17 subsets being excluded.
+
+### Transforming titer variables
+
+Prior to analysis, we transformed antibody titers.
+
+For HAI and MN data, pre- and post-titers were transformed by dividing the
+inverse titer by 5 and then taking the log2. For studies using 10 as LLOD, this
+transformation maps values below the LLOD to 0, those at the LLOD to 1, and
+increasing dilutions to successive integers. For studies using a LLOD of 20,
+this transformation assigns undetected titers a value of 1 and titers at the
+LLOD a value of 2.
+
+For ELISA data, pre- and post-titers were transformed by dividing the inverse titer
+by 50 and then taking the log2.
+
+We calculated the log-transformed titer increase by taking the log2 of the titer
+increase. Further details are provided in the Supplemental Materials.
+
+## Statistical analysis
+
+To model the relationship between pre-vaccination antibody titers and
+vaccine-induced antibody responses, we fit three types of models: linear,
+sigmoid, and natural cubic spline regression models using log2 pre-titer as
+the predictor and log2 titer increase as the outcome of interest.
+
+The linear regression model was used to evaluate whether the relationship
+between pre-vaccination antibodies and titer increase could be captured by a
+linear trend, while the sigmoid model allowed us to assess potential saturating
+effects, and the natural cubic spline allowed for maximal flexibility and the
+assessment of potential non-monotonic patterns. 
+
+The goal of this study was to compare the commonly used linear model with more
+flexible alternatives for describing the relationship between pre-titer and
+titer increase. We were primarily interested in how the different models
+captured population-level patterns, rather than finding the best model for
+predicting individual outcomes. According, our focus was to summarize and
+describing broad patterns in the data rather than evaluating model performance
+for individual subsets.
+
+Additional details for each model are given in the Supplemental Materials.
+
+### Cross-validation
+
+We used 5-fold cross-validation with 20 repeats to compare the predictive
+performance of linear and nonlinear models and assess their generalizability.
+Cross-validated root mean square error (CV RMSE), calculated as the mean of the
+RMSE values across hold-out folds, was used to quantify prediction error.
+Repeating cross-validation across different data partitions provides a more
+robust estimate of model performance while reducing the influence of any single
+partition. This approach also indirectly penalizes unnecessary model complexity,
+as additional flexibility is only beneficial when it improves predictions on
+held-out data. We selected the optimal degrees of freedom (DF) for each natural
+cubic spline model based on the lowest CV RMSE.
+
+### Visual assessment of model fits
+
+We plotted the observed data against the fitted regression lines from the
+different models. This visual comparison helped to determine whether the
+flexibility of the nonlinear models resulted in a better approximation of the
+underlying relationship between pre-vaccination titers and vaccine responses or
+if the linear model was sufficient.
+
+### Bayesian resampling analysis for model evaluation
+
+We performed a Bayesian resampling analysis of the cross-validated root mean
+square error (RMSE) to evaluate whether the additional flexibility of either
+of the nonlinear models led to better fits relative to the linear model[@silge].
+
+This framework yields posterior distributions of RMSE for each model and enables
+direct probabilistic comparison of model performance. To determine relative
+performance, we computed the difference, $\Delta$, in the RMSE posterior
+distributions of the nonlinear model minus that of the linear model. This
+resulted in two comparisons (linear versus sigmoid; linear versus natural cubic
+spline) for each subset.
+
+We summarized the model comparisons using two metrics by obtaining counts of
+those meeting the criteria: i) a mean $\Delta$ RMSE less than zero (referred to
+as the broad criterion), and ii) a posterior probability less than 0.05 for
+$\Delta$ RMSE being greater than zero (referred to as the strict criterion).
+Since lower RMSEs are associated with better performance, negative values of
+$\Delta$ indicate the improved predictive performance of the nonlinear model
+relative to the linear model. In the Supplemental Materials, we additionally
+show a summary of linear models favored by strict criterion using posterior
+probability greater than 0.95 for $\Delta$ RMSE being greater than zero.
+
+### Sensitivity analyses
+
+To assess the impact of the limit of detection (LOD), we performed a sensitivity
+analysis by removing observations with pre- or post-titers that were below the
+lower LOD or were at the upper LOD, and then fit models to the subset of data
+within the specific detection bounds. ELISA data were excluded from this analysis
+as all observations were within the specified bounds. Subsets with fewer than
+eight observations after filtering were removed. Approximately 22.8% and 18.3%
+of observations used in main analysis had pre- or post-titers outside these
+detection bounds for HAI and MN data, respectively, or were subsequently dropped
+due falling below sample size requirement.
+
+In a separate analysis, we assessed whether baseline measurement error in the
+context mathematical coupling influenced the relative predictive performance of
+linear, sigmoid, and natural cubic spline models in a regression-calibration
+sensitivity analysis [@chiolero2013; @nab2021]. Assuming pre-titer reliability
+of 0.80 and 0.90, we repeated the cross-validation analyses and evaluated the
+robustness of model-preference classifications relative to the primary analysis.
+Additional details are described in the Supplemental Materials.
+
+### Implementation
+
+We conducted all analyses using `R` version 4.5.3. Further methodological and
+implementation details are provided in the Supplemental Materials. ChatGPT was
+used to aid in the writing and debugging of `R` code. All data and code required
+to reproduce this analysis are publicly available on
+[GitHub](https://github.com/ahgroup/hemme-pare-public) and
+[Zenodo](https://doi.org/10.5281/zenodo.20140923).
+
+# Results
+
+## Study and sample characteristics
+
+Our analysis included data from `r n_unique` unique participants, comprising a
+total of `r n_pairs` paired samples across `r n_studies` studies and 
+`r n_seasons` influenza seasons. @tbl-study-overview summarizes these
+contributions by study, including vaccine types, assays, and analysis subsets.
+
+```{r}
+#| label: tbl-study-overview
+#| tbl-cap: |
+#|   Overview of influenza vaccine studies, summarizing studies, seasons, vaccine coverage and types, number of unique participants, analysis subsets, and available assays and associated pre/post vaccination sample pairs across contributing studies. † Vaccines were administered by intramuscular (IM) injection unless noted otherwise. IN - Intranasal; ID - Intradermal. ‡ Analysis subsets are stratified by study $\times$ assay $\times$ vaccine type $\times$ season $\times$ strain.
+
+readr::read_rds(here::here("results/manuscript/table-study-overview.rds")) |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page()
+```
+
+## Comparing linear and sigmoid models to evaluate PARE in HAI data
+
+To characterize the relationship between pre-existing antibodies and
+vaccine-induced responses (PARE), we started by comparing linear and sigmoid
+models. We fitted a total of `r n_hai` subsets to each model and compared the
+performance between models, resulting in `r n_hai_sig` evaluable sigmoid fits
+and `r n_hai` spline fits. Across all fits, several patterns emerged, examples
+for each are shown in @fig-ti-fitted-main-sigmoid-hai. Importantly, these
+patterns should be interpreted as broad, descriptive categories along a
+continuum of relationships rather than an exhaustive list of categories. Given
+the large number of subsets analyzed, we present representative examples to
+illustrate common trends observed in comparisons between linear and sigmoid
+models (and later linear and natural cubic spline models). Complete
+visualizations and tables for all subsets are available in the supplement.
+
+In some subsets, the sigmoid model had an approximately linear shape
+(@fig-ti-fitted-main-sigmoid-hai, Panel A). These cases tended to correspond
+with cross-validated root mean square error (CV RMSE) point estimates that were
+similar to or larger than that from the linear model, and 95% confidence
+intervals (CI) of the CV RMSE that overlapped or favored linear models.
+
+The most common pattern observed involved nonlinear sigmoid shapes of varying
+magnitudes (@fig-ti-fitted-main-sigmoid-hai, Panels B and C). However, in most
+cases, the CV RMSE point estimates were similar or worse compared to linear
+models with corresponding 95% CI intervals that tended to overlap or favor
+linear models (Panel B). In only a minority of cases did both point estimates
+and 95% CI favor the sigmoid model, indicating more robust nonlinearity in the
+data (Panel C).
+
+```{r}
+#| label: fig-ti-fitted-main-sigmoid-hai
+#| fig-cap: |
+#|   Patterns of PARE in HAI data comparing linear versus sigmoid fits against observed data. The x-axis shows pre-titer and the y-axis shows titer increase, with both axes on the log2 scale. Color and linetype represent the model, where the orange solid line represents the linear model and the light blue two-dashed line represents the sigmoid model. The ribbons around the fitted lines represent the 95% confidence interval. The gray dashed line represents a four-fold increase in titer after vaccination, and the gray long-dashed line represents no change in titer after vaccination. Each point represents a single observation and has been jittered slightly to aid visualization. In the upper right corner of each panel, the cross-validated root mean square error (CV RMSE) with its 95% confidence interval for each model (coded by color), and the sample size (n) is displayed.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-hai-manuscript-1.png"))
+```
+
+```{r}
+mod_summary <- mods |>
+  dplyr::mutate(
+    assay_group = dplyr::if_else(assay == "HAI", "HAI", "Non-HAI")
+  ) 
+
+pull_model_summary_assay_group <- function(mod_summary, subtype_i, assay_group_i, model) {
+
+  mod_summary |>
+    dplyr::filter(
+      subtype == subtype_i,
+      assay_group == assay_group_i
+    ) |> 
+    dplyr::select(1:3, dplyr::contains(model))
+}
+
+hai_tot_sig <- pull_model_summary_assay_group(mod_summary, "Total", "HAI", "Sigmoid") 
+hai_h1n1_sig <- pull_model_summary_assay_group(mod_summary, "A/H1N1", "HAI", "Sigmoid") 
+hai_h3n2_sig <- pull_model_summary_assay_group(mod_summary, "A/H3N2", "HAI", "Sigmoid") 
+hai_vic_sig <- pull_model_summary_assay_group(mod_summary, "B/Victoria", "HAI", "Sigmoid") 
+hai_yama_sig <- pull_model_summary_assay_group(mod_summary, "B/Yamagata", "HAI", "Sigmoid") 
+
+```
+
+@tbl-model-support-sigmoid-hai summarizes results from the Bayesian resampling
+analysis comparing sigmoid and linear models for HAI subsets. For definitions of
+broad and strict criteria, please refer to the Methods. Percentages are rounded
+to the nearest whole number.
+
+Across HAI fits, `r hai_tot_sig |> dplyr::pull(5)` 
+favored the sigmoid model using the broad criterion. Across subtypes, the
+proportion with this result varied somewhat, with `r hai_h1n1_sig |> dplyr::pull(5)` 
+for A/H1N1, `r hai_h3n2_sig |> dplyr::pull(5)` for A/H3N2, `r hai_vic_sig |>
+dplyr::pull(5)` for B/Victoria, and `r hai_yama_sig |> dplyr::pull(5)` for
+B/Yamagata.
+
+Using the strict criterion resulted in `r hai_tot_sig |> dplyr::pull(6)`
+subsets favoring the sigmoid model. By subtype, this result was observed in
+`r hai_h1n1_sig |> dplyr::pull(6)` of A/H1N1; 
+`r hai_h3n2_sig |> dplyr::pull(6)` of A/H3N2;
+`r hai_vic_sig |> dplyr::pull(6)` of B/Victoria; and 
+`r hai_yama_sig |> dplyr::pull(6)` of B/Yamagata subsets.
+
+```{r}
+#| label: tbl-model-support-sigmoid-hai
+#| tbl-cap: |
+#|   Summary of Bayesian resampling analysis comparisons of the sigmoid minus linear models, by subtype/ lineage for HAI subsets, using two metrics that indicate a preference for the nonlinear model: counts of comparisons meeting the i) broad criterion (mean RMSE difference < 0), and ii) strict criterion (posterior probability less than 0.05 for RMSE difference being greater than zero). The "Total" column represents the number of subsets by row. The percentages for each summary metric were computed using the "Total" column and were rounded to the nearest whole number.
+
+readr::read_rds(here::here("results/manuscript/table-pre-ti-model-support-cauchy-all-hai-main-sigmoid.rds")) |> 
+  flextable::delete_columns(j = 5) |>
+  flextable::merge_h(part = "header") |>
+  flextable::align(align = "center", part = "header") |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page()
+```
+
+## Comparing linear and natural cubic spline models to evaluate PARE in HAI data
+
+```{r}
+hai_tot_spl <- pull_model_summary_assay_group(mod_summary, "Total", "HAI", "Spline") 
+hai_h1n1_spl <- pull_model_summary_assay_group(mod_summary, "A/H1N1", "HAI", "Spline") 
+hai_h3n2_spl <- pull_model_summary_assay_group(mod_summary, "A/H3N2", "HAI", "Spline") 
+hai_vic_spl <- pull_model_summary_assay_group(mod_summary, "B/Victoria", "HAI", "Spline") 
+hai_yama_spl <- pull_model_summary_assay_group(mod_summary, "B/Yamagata", "HAI", "Spline") 
+
+mods_df <- readr::read_rds(here::here("results/output/pre-ti-model-support-cauchy-all.rds")) |>
+  dplyr::filter(reliability == "Main") |> 
+  tidyr::drop_na(opt_deg_free)
+
+n_percent_opt_df <- mods_df |> 
+  dplyr::group_by(opt_deg_free, assay) |> 
+  dplyr::count() |> 
+  dplyr::group_by(assay) |> 
+  dplyr::mutate(
+    N = sum(n),
+    percent = scales::label_percent(accuracy = 1)(n / N),
+    n_percent = paste0(n, " (", percent, ")"),
+    subtype = "Total"
+  ) |> 
+  dplyr::arrange(assay, opt_deg_free) |> 
+  dplyr::select(-n:-percent) 
+
+hai_opt_df2 <- n_percent_opt_df |> 
+  dplyr::filter(assay == "HAI", opt_deg_free == 2) |> 
+  dplyr::pull(n_percent)
+```
+
+There was limited evidence that the sigmoid model better modeled the data
+compared to the linear model. This may reflect insufficient flexibility needed
+to capture more complex structures in the data, such as potential non-monotonic
+relationships. To evaluate this, we compared linear and optimal degrees of
+freedom natural cubic spline models. The optimal natural cubic spline models
+most frequently used the lowest (2) degrees of freedom, accounting for `r hai_opt_df2` 
+of HAI fits, although higher-degree models were occasionally
+selected (`r function_tag(supp_tags, "tbl-ti-opt-df")`). We
+again saw the three general patterns reported above, and examples are shown in
+@fig-ti-fitted-main-spline-hai.
+
+In some cases, the spline model took an approximately linear shape
+(@fig-ti-fitted-main-spline-hai, Panel A), with CV RMSE point
+estimates similar to that of linear models and overlapping 95% CIs.
+
+In other cases, the natural cubic spline fits produced nonlinear shapes
+(@fig-ti-fitted-main-spline-hai, Panels B and C). However, most of these cases
+were not supported by smaller CV RMSE point estimates or non-overlapping 95% CIs
+(Panel B). This suggests that the observed nonlinearity was not robust across
+different partitions of the data. However, a small subset exhibited nonlinearity
+that was supported by smaller point estimates and non-overlapping CIs (Panel C).
+
+```{r}
+#| label: fig-ti-fitted-main-spline-hai
+#| fig-cap: |
+#|   Patterns of PARE in HAI data comparing linear versus natural cubic splines fits  against observed data. The natural cubic spline model is indicated by green dot-dashed line. The optimal degree of freedom (DF) is shown in the upper right corner. All other details are as described in @fig-ti-fitted-main-sigmoid-hai.
+#|   
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-hai-manuscript-1.png"))
+```
+
+Results of the Bayesian resampling comparison between spline and linear models
+for HAI are summarized in @tbl-model-support-spline-hai.
+
+Across HAI fits, `r hai_tot_spl |> dplyr::pull(5)`
+favored the natural cubic spline model under the broad criterion. The
+proportions were similar for most subtypes, except for A/H3N2 (`r hai_h3n2_spl |> dplyr::pull(5)`).
+
+Using the strict criterion, the natural cubic spline models were favored in 
+`r hai_tot_spl |> dplyr::pull(6)`. By subtype, this result was observed in
+`r hai_h1n1_spl |> dplyr::pull(6)` of A/H1N1; 
+`r hai_h3n2_spl |> dplyr::pull(6)` of A/H3N2;
+`r hai_vic_spl |> dplyr::pull(6)` of B/Victoria; and 
+`r hai_yama_spl |> dplyr::pull(6)` of B/Yamagata subsets.
+
+```{r}
+#| label: tbl-model-support-spline-hai
+#| tbl-cap: |
+#|   Summary of Bayesian resampling analysis comparisons of natural cubic spline minus linear models for HAI subsets. All other details are as described in @tbl-model-support-sigmoid-hai.
+
+readr::read_rds(here::here("results/manuscript/table-pre-ti-model-support-cauchy-all-hai-main-spline.rds")) |>
+  flextable::delete_columns(j = 5) |>
+  flextable::merge_h(part = "header") |>
+  flextable::align(align = "center", part = "header") |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page()
+```
+
+## Comparing linear and sigmoid models to evaluate PARE for MN and ELISA data
+
+For several studies, we also had antibody measurements from assays other than HAI,
+specifically MN and ELISA. These assays measure different antibody properties,
+with MN capturing a broader set of functional neutralizing antibodies compared
+to HAI [@trombetta2018], and ELISA quantifying total binding antibodies,
+regardless of functional capacity [@koutsakos2025]. We therefore assessed
+whether the same PARE patterns were observed across these assays. Overall, we
+again found all 3 patterns reported above: sigmoid models that looked
+approximately linear; those that seemed to overfit the data, and those that
+captured real nonlinear patterns in the data.
+@fig-ti-fitted-main-sigmoid-non-hai shows representative examples for each type.
+
+```{r}
+#| label: fig-ti-fitted-main-sigmoid-non-hai
+#| fig-cap: |
+#|   Patterns of PARE in non-HAI data comparing linear versus sigmoid fits against observed data. All other details are as described in @fig-ti-fitted-main-sigmoid-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-non-hai-manuscript-1.png"))
+```
+
+```{r}
+non_hai_tot_sig <- pull_model_summary_assay_group(mod_summary, "Total", "Non-HAI", "Sigmoid")
+
+non_hai_h1n1_sig <- pull_model_summary_assay_group(mod_summary, "A/H1N1", "Non-HAI", "Sigmoid") 
+non_hai_h3n2_sig <- pull_model_summary_assay_group(mod_summary, "A/H3N2", "Non-HAI", "Sigmoid") 
+non_hai_vic_sig <- pull_model_summary_assay_group(mod_summary, "B/Victoria", "Non-HAI", "Sigmoid") 
+non_hai_yama_sig <- pull_model_summary_assay_group(mod_summary, "B/Yamagata", "Non-HAI", "Sigmoid") 
+
+non_hai_tot_sub_sig <- list(
+  non_hai_h1n1_sig,
+  non_hai_h3n2_sig,
+  non_hai_vic_sig,
+  non_hai_yama_sig
+) |>
+  purrr::reduce(dplyr::full_join) |>
+  dplyr::mutate(
+   dplyr::across(
+      dplyr::contains("_"),
+      ~ as.numeric(stringr::str_extract(.x, "^\\d+"))
+    )
+  ) |> 
+   dplyr::mutate(
+   dplyr::across(
+      dplyr::contains("_"),
+      ~ paste0(.x, " (", scales::label_percent(accuracy = 1)(.x / Sigmoid), ")")
+    )
+  )
+```
+
+@tbl-model-support-sigmoid-non-hai summarizes the results from the Bayesian
+resampling analysis contrasting the linear versus sigmoid models for non-HAI
+subsets, of which `r non_hai_tot_sig |> dplyr::filter(assay == "MN") |> dplyr::pull(4)`
+and `r non_hai_tot_sig |> dplyr::filter(assay == "ELISA") |> dplyr::pull(4)` 
+were from MN and ELISA subsets, respectively.
+
+Using the broad criterion, `r non_hai_tot_sig |> dplyr::filter(assay == "Non-HAI") |> dplyr::pull(5)`,
+favored the sigmoid model, with `r non_hai_tot_sig |> dplyr::filter(assay == "MN") |> dplyr::pull(5)` and
+`r non_hai_tot_sig |> dplyr::filter(assay == "ELISA") |> dplyr::pull(5)`
+coming from MN and ELISA, respectively. The frequency of such cases varied
+across subtypes, with `r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "A/H1N1") |> dplyr::pull(5)` for A/H1N1,
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "A/H3N2") |> dplyr::pull(5)` for A/H3N2,
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "B/Victoria") |> dplyr::pull(5)` for B/Victoria, and
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "B/Yamagata") |> dplyr::pull(5)` for B/Yamagata, with ELISA subsets largely
+accounting for these results.
+
+Using the strict criterion, the sigmoid model was favored in `r non_hai_tot_sig |> dplyr::filter(assay == "Non-HAI") |> dplyr::pull(6)`
+subsets, with MN and ELISA contributing `r non_hai_tot_sig |> dplyr::filter(assay == "MN") |> dplyr::pull(6)`
+and `r non_hai_tot_sig |> dplyr::filter(assay == "ELISA") |> dplyr::pull(6)`, 
+respectively. Again, this appeared to differ by subtype, with 
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "A/H1N1") |> dplyr::pull(6)` of subsets for A/H1N1,
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "A/H3N2") |> dplyr::pull(6)` for A/H3N2,
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "B/Victoria") |> dplyr::pull(6)` for B/Victoria, and
+`r non_hai_tot_sub_sig |> dplyr::filter(assay == "Non-HAI", subtype == "B/Yamagata") |> dplyr::pull(6)` for B/Yamagata,
+again with most of these results being attributable to ELISA subsets.
+
+```{r}
+#| label: tbl-model-support-sigmoid-non-hai
+#| tbl-cap: |
+#|   Summary of Bayesian resampling analysis comparisons of sigmoid minus linear models for non-HAI subsets. All other details are as described in @tbl-model-support-sigmoid-hai.
+
+readr::read_rds(here::here("results/manuscript/table-pre-ti-model-support-cauchy-all-non-hai-main-sigmoid.rds")) |>
+  flextable::delete_columns(j = 6) |>
+  flextable::merge_h(part = "header") |>
+  flextable::align(align = "center", part = "header") |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page()
+
+```
+
+## Comparing linear and natural cubic spline models to evaluate PARE for ELISA and MN data
+
+```{r}
+non_hai_h1n1_spl <- pull_model_summary_assay_group(mod_summary, "A/H1N1", "Non-HAI", "Spline") 
+non_hai_h3n2_spl <- pull_model_summary_assay_group(mod_summary, "A/H3N2", "Non-HAI", "Spline") 
+non_hai_vic_spl <- pull_model_summary_assay_group(mod_summary, "B/Victoria", "Non-HAI", "Spline") 
+non_hai_yama_spl <- pull_model_summary_assay_group(mod_summary, "B/Yamagata", "Non-HAI", "Spline")
+
+non_hai_tot_spl <- pull_model_summary_assay_group(mod_summary, "Total", "Non-HAI", "Spline")
+
+non_hai_tot_sub_spl <- list(
+  non_hai_h1n1_spl,
+  non_hai_h3n2_spl,
+  non_hai_vic_spl,
+  non_hai_yama_spl
+) |>
+  purrr::reduce(dplyr::full_join) |>
+  dplyr::mutate(
+   dplyr::across(
+      dplyr::contains("_"),
+      ~ as.numeric(stringr::str_extract(.x, "^\\d+"))
+    )
+  ) |> 
+  # dplyr::group_by(subtype)  |>
+  # dplyr::reframe(
+  #   assay = "Total",
+  #   subtype,
+  #  dplyr::across(
+  #    dplyr::contains("Spline"),
+  #     ~ sum(.x)
+  #  )
+  # ) |> 
+  dplyr::distinct() |> 
+   dplyr::mutate(
+   dplyr::across(
+      dplyr::contains("_"),
+      ~ paste0(.x, " (", scales::label_percent(accuracy = 1)(.x / Spline), ")")
+    )
+  ) 
+
+mn_opt_df2 <- n_percent_opt_df |> 
+  dplyr::filter(assay == "MN", opt_deg_free == 2) |> 
+  dplyr::pull(n_percent)
+
+elisa_opt_df2 <- n_percent_opt_df |> 
+  dplyr::filter(assay == "ELISA", opt_deg_free == 2) |> 
+  dplyr::pull(n_percent)
+```
+
+In a final evaluation, we compared linear and natural cubic spline models for
+the non-HAI assays. Like HAI comparisons, MN and ELISA subsets also most
+frequently selected the lowest degrees of freedom models, accounting for `r mn_opt_df2`
+and `r elisa_opt_df2` of MN and ELISA fits, respectively (`r function_tag(supp_tags, "tbl-ti-opt-df")`). 
+We again observed each of the patterns described above.
+@fig-ti-fitted-main-spline-non-hai shows examples for each.
+
+```{r}
+#| label: fig-ti-fitted-main-spline-non-hai
+#| fig-cap: |
+#|   Patterns of PARE in non-HAI data comparing linear versus natural cubic spline fits against observed data. All other details are as described in @fig-ti-fitted-main-spline-hai.
+#| out-width: "99%"
+
+knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spline-non-hai-manuscript-1.png"))
+```
+
+@tbl-model-support-spline-non-hai shows results of the Bayesian resampling
+analysis contrasting natural cubic spline versus linear model for non-HAI
+subsets. Of the `r n_non_hai` non-HAI subsets, `r non_hai_tot_spl |> dplyr::filter(assay == "MN") |> dplyr::pull(4)`
+and `r non_hai_tot_spl |> dplyr::filter(assay == "ELISA") |> dplyr::pull(4)` were from MN and ELISA subsets, respectively.
+
+Using the broad criterion, `r non_hai_tot_spl |> dplyr::filter(assay == "Non-HAI") |> dplyr::pull(5)`
+favored the natural cubic spline model, with MN and ELISA accounting for
+`r non_hai_tot_spl |> dplyr::filter(assay == "MN") |> dplyr::pull(5)` 
+and `r non_hai_tot_spl |> dplyr::filter(assay == "ELISA") |> dplyr::pull(5)`, 
+respectively. The frequency of such cases varied across subtypes, with
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "A/H1N1") |> dplyr::pull(5)` for A/H1N1,
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "A/H3N2") |> dplyr::pull(5)` for A/H3N2,
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "B/Victoria") |> dplyr::pull(5)` for B/Victoria, and
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "B/Yamagata") |> dplyr::pull(5)` for B/Yamagata,
+with ELISA largely accounting for these results. Notably, all but one B/Victoria
+ELISA subset favored the nonlinear model using this criterion.
+
+<!-- ## TODO -->
+Using the strict criterion, the natural cubic spline model was favored in
+`r non_hai_tot_spl |> dplyr::filter(assay == "Non-HAI") |> dplyr::pull(6)`
+subsets, with MN and ELISA accounting for `r non_hai_tot_spl |> dplyr::filter(assay == "MN") |> dplyr::pull(6)`
+and `r non_hai_tot_spl |> dplyr::filter(assay == "ELISA") |> dplyr::pull(6)`, 
+respectively. By subtype, with 
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "A/H1N1") |> dplyr::pull(6)` for A/H1N1,
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "A/H3N2") |> dplyr::pull(6)` for A/H3N2,
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "B/Victoria") |> dplyr::pull(6)` for B/Victoria, and
+`r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "B/Yamagata") |>
+dplyr::pull(6)` for B/Yamagata, though were all attributable to ELISA subsets.
+
+```{r}
+#| label: tbl-model-support-spline-non-hai
+#| tbl-cap: |
+#|   Summary of Bayesian resampling analysis comparisons of natural cubic spline minus linear models for non-HAI subsets. All other details are as described in @tbl-model-support-sigmoid-hai.
+
+readr::read_rds(here::here("results/manuscript/table-pre-ti-model-support-cauchy-all-non-hai-main-spline.rds")) |>
+  flextable::delete_columns(j = 6) |>
+  flextable::merge_h(part = "header") |>
+  flextable::align(align = "center", part = "header") |>
+  flextable::autofit() |>
+  function_manuscript_fit_flextable_to_page()
+```
+
+## Sample size patterns and agreement in nonlinear model comparisons
+
+We evaluated if the preference for nonlinear over linear models might be
+influenced by the sample size, with larger samples more likely to support
+nonlinear models. In HAI, subsets favoring the nonlinear model were larger on
+average under both criteria. The sample-size difference narrowed under the
+strict criterion for splines and widened for sigmoid models. The pattern varied
+by contrast in MN, and the differences were smaller in ELISA (`r function_tag(supp_tags, "fig-ti-model-support")`).
+
+We also investigated if the preference of nonlinear versus linear models was
+consistent across each nonlinear model comparison (sigmoid and spline) and
+assays (HAI, MN, ELISA). We found that in general, there was high agreement
+across model comparison types, such that, in cases where a nonlinear model was
+favored over the linear model, then the other nonlinear model also tended to be
+favored. For HAI subsets, agreement across model types was higher for larger
+samples, and discordant HAI subsets were smaller on average using the strict
+criterion. Details are shown in `r function_tag(supp_tags, "tbl-ti-model-support-table-across-contrasts")`.
+
+Lastly, agreement as to the better model was mixed when comparing samples across
+assays. A caveat to this analysis is that there was not necessarily a complete
+overlap in individuals who contributed samples for the multiple assays, and thus
+differences in participant composition across assays might have influenced these
+results. Details are shown in `r function_tag(supp_tags, "tbl-ti-model-support-table-across-assays-both")`.
+
+## Sensitivity analysis
+
+To evaluate the impact of measurements at the limit of detection (LOD), we
+performed a sensitivity analysis by refitting all models to the subset of HAI
+and MN data that had pre- and post-titers that fell within the specified
+dilution range and a met minimum sample size criteria after filtering. We found
+that results were consistent with those of our primary analysis, with only
+limited evidence of nonlinear support. Relative to the primary analysis, a
+smaller percentage of nonlinear models were favored under the broad criterion
+for HAI subsets, while a slightly larger percentage were favored under the
+strict criterion for both HAI and MN subsets. Details are shown in the `r function_tag(supp_tags, "tbl-model-support-both-hai-lod-sens")` to 
+`r function_tag(supp_tags, "tbl-ti-model-support-primary-lod")`.
+
+To assess the impact of mathematical coupling between pre-titer and titer
+increase in the presence of measurement error, we conducted a regression
+calibration sensitivity analysis assuming reliability values of 0.8 and 0.9,
+representing increasingly lower levels of measurement error. Overall, our
+findings were largely robust to reduced measurement reliability at the
+aggregated level, with the percentages of nonlinear models favored under the
+broad and strict criteria remaining within a few percentage points of the
+primary analysis in most cases. `r function_tag(supp_tags, "tbl-model-support-reliability-hai")` and `r function_tag(supp_tags, "tbl-model-support-reliability-non-hai")` summarize the findings from the
+reliability sensitivity analysis.
+
+# Discussion
+
+In this multi-study analysis of influenza vaccine immunogenicity data, we
+evaluated whether nonlinear models provided better fits compared to linear
+models in characterizing pre-existing antibody and response effects. Across
+subtypes, assays, seasons, and vaccine formulations, we observed a consistent
+inverse association between pre-vaccination titers and vaccine-induced
+responses. Only a small proportion of subsets demonstrated strong support of
+either the sigmoid or spline model. Notably, support for the nonlinear models
+differed substantially by assay types, with ELISA subsets accounting for highest
+proportion of comparisons meeting the strict criterion within each assay.
+Additionally, subsets that favored nonlinear models tended to have larger sample
+sizes on average compared to subsets that did not favor the nonlinear model.
+This pattern was clearest for HAI and varied by assay, contrast, and criterion.
+
+Some subtype-specific differences were observed. Under the broad criterion,
+A/H3N2 consistently showed weaker support for nonlinearity relative to other
+subtypes in the HAI and MN subsets. For ELISA subsets, A/H1N1 consistently
+showed less support for nonlinear models under the broad criterion, whereas
+B/Victoria consistently showed greater support. Subtype-specific differences
+generally attenuated under the strict criterion. However, given the relatively
+small number of subsets favored by the strict criterion, these findings should
+be interpreted cautiously.
+
+It is unclear there is a biological explanation for these observations. For
+assay-specific differences, this pattern may reflect differences in modeling
+continuous ELISA measurements relative to the more discrete HAI and MN assay
+data. However, small sample sizes and larger variability in the ELISA subsets
+limit our ability to meaningfully interpret these findings. In most analyses,
+the posterior probability that the nonlinear model achieved lower RMSE compared
+to the linear model was insufficient to conclude superiority.
+
+A strength of this study is the breadth of data analyzed, encompassing multiple
+studies, vaccine platforms, influenza subtypes, and assay types.
+
+Several limitations should be considered. First, analyses were stratified by
+study $\times$ assay $\times$ vaccine type $\times$ season $\times$ strain,
+which resulted in small sample sizes within some subsets and may have limited
+power to detect true nonlinear effects. This concern is supported by the
+observation that subsets favoring nonlinear models had larger sample sizes on
+average. This limitation was particularly relevant for ELISA subsets, which had
+between 9 and 22 observations. Consequently, the apparent increased frequency of
+nonlinear model improvement observed for ELISA data may reflect sampling
+variability or reduced estimation stability rather than robust biological
+nonlinearity. Second, while many subsets spanned a broad range of pre-titers,
+some subsets had relatively limited variability, which may have reduced the
+ability to distinguish linear from nonlinear relationships.
+
+Furthermore, the relationship between pre-existing antibodies and
+vaccine-induced responses is likely biologically complex and not fully captured
+by simple statistical models. Vaccine responses may depend not only on antibody
+magnitude, but also on isotype, specificity, affinity, and IgG
+post-translational modifications, which can influence antigen handling, CD4 T
+cell activation, and downstream B cell responses. Observed HAI and MN titers
+also represent a limited window of the underlying scale of antibody activity.
+Although recorded as discrete values due to two-fold serial dilutions, the true
+antibodies measured by these are assays are continuous, with assay procedures
+and detection limits constraining the observable range. Thus, while linear
+relationships may be observed within the measured range, this relationship may
+not hold beyond it. Further investigation is needed to better characterize these
+relationships.
+
+Our findings suggest that modeling pre-existing antibody titers as a linear
+relationship between vaccine response is a reasonable and parsimonious approach.
+Although nonlinear PARE patterns are theoretically plausible and occasionally
+supported by the data, increased model flexibility did not consistently improve
+performance. In most settings, particularly for HAI and MN assays, linear models
+provided an adequate description of the relationship between pre-existing
+antibody titers and vaccine-induced responses, although ELISA subsets more
+frequently showed evidence of improved performance under nonlinear models. These
+findings should be interpreted cautiously, however, given the smaller sample
+sizes in many ELISA subsets. Importantly, the models evaluated here were
+intended to characterize overall patterns in vaccine responses rather than
+generate individual-level predictions, which may be challenging given the
+substantial variability and noise inherent in these responses. While linear
+models appear generally sufficient within the observed data range, their
+assumptions should be evaluated, and the potential contribution of additional
+covariates to explaining response variability remains an important direction for
+future research.
+
+{{< pagebreak >}}
+
+# References
+::: {#refs}
+:::
+
+# Author Contributions {.unnumbered}
+
+**HH** was lead author and conducted the analysis. **AH** was senior author and
+contributed to analysis and to writing, review and editing of the manuscript.
+**AC** contributed to review and editing of the manuscript and reproducibility
+checks. **SC** and **YS** contributed to review and editing of the manuscript.
+**BJC**, **AF**, **RBK**, **TMR**, **AJS**, and **JST** were investigators in the
+original studies that generated the data and contributed to review and editing
+of the manuscript.
+
+# Acknowledgments {.unnumbered}
+
+We thank W. Zane Billings, Savannah L. Miller, and Murphy John for their support
+and helpful discussions in Handel group lab meetings. The authors would also
+like to acknowledge UGA FluVac and Cleveland Clinic Florida clinical teams for
+sample collections, blood and saliva processing, and technical assistance
+including, Hannah Hanley, Brianna Gamez, Julia Aguirre, Brittany Baker, Erin
+Jarrett, Hana Ji, Frankie Stewart, Terris Wimbs, and Emma Whitesell. We thank
+everyone else who contributed to sample collection, running the assays, and data
+preparation.
+
+# Funding {.unnumbered}
+
+The following authors received partial funding for this work. **RBK** received
+funding from the NIH grant U01AI089859. **SC** received funding from NIH
+contract/grant R01AI170116. **AH** received partial funding from NIH contracts/
+grants U01AI150747 and R01AI170116. All other authors declare no funding for
+this work. The content of this article is solely the responsibility of the
+authors and does not necessarily represent the official views of the National
+Institutes of Health.
+
+# Ethics Statement {.unnumbered}
+
+All original study protocols were reviewed and were approved by their
+Institutional Review Boards. The HK pediatric trial (ClinicalTrials.gov
+NCT00792051) and PIVOT (ClinicalTrials.gov NCT03330132) study protocols were
+approved by the Institutional Review Board of the University of Hong Kong. The
+Hà Nam cohort study was approved by the National Institute of Hygiene and
+Epidemiology, Viet Nam (NIHE IRB-VN01057 – 08/2016) and by the Oxford Tropical
+Research Ethics Committee (OXTREC # 019-07). The Hà Nam vaccine study protocols
+were approved by the University of Melbourne Health Sciences Human Ethics
+Committee (HREC # 1646470), the Institutional Review Board of the National
+Institute of Hygiene and Epidemiology, Viet Nam (NIHE IRB-VN01057 – 08/2016) and
+the Oxford Tropical Research Ethics Committee (OXTREC # 30-16). The Mayo study
+was approved by Institutional Review Board of the Mayo Clinic. FluVac study
+procedures were reviewed and approved by the WIRB–Copernicus Group Institutional
+Review Board (WCG IRB# 20224877) and by the University of Georgia Institutional
+Review Board. Additional details for FluVac protocols are provided in the
+Supplemental Materials. URIV (ClinicalTrials.gov NCT03068949) was approved by
+Division of Microbiology and Infectious Diseases and the University of Rochester
+Research Subjects Review Board (protocol l5-0055). The SysFlu
+(ClinicalTrials.gov NCT01191853) was approved by the National Institutes of
+Health Institutional Review Board (09-H-0239).
+
+# Conflicts of Interest {.unnumbered}
+
+**BJC** has consulted for AstraZeneca, Fosun Pharma, GlaxoSmithKline, Haleon,
+Moderna, Novavax, Pfizer, Roche, Sanofi Pasteur and Seqirus. All other authors
+declare no conflicts of interest.
+
+# Data Availability Statement {.unnumbered}
+
+All data and code that support the findings of this study are available on
+[GitHub](https://github.com/ahgroup/hemme-pare-public) and
+[Zenodo](https://doi.org/10.5281/zenodo.20140923).
