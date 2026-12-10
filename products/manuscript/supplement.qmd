@@ -244,7 +244,7 @@ objects are unavailable, set the corresponding switch to `TRUE`.
 targets::tar_make(script = "_targets.R")
 ```
 
-Supplemental Table 19 depends on both the primary and LOD summaries.
+@tbl-ti-model-support-primary-lod depends on both the primary and LOD summaries.
 The pipeline builds or updates those summaries before generating the table.
 
 The pipeline is not designed to run individually; however, outputs may be
@@ -628,6 +628,7 @@ assess sensitivity under two common measurement-error scenarios.
 ```{r}
 #| label: tbl-median-variance-reliability
 #| tbl-cap: |
+#|   Estimated reliability for each assay under the moderate and strong error assumptions using the median variance.
 
 readr::read_rds(
   here::here("results/manuscript/pre-ti-table-median-variance-reliability-1.rds")
@@ -720,35 +721,13 @@ pare_data_dropped |>
   flextable::align(align = "center", part = "all") |> 
   flextable::autofit()
 ```
-
 ## Strain summary 
 
-@tbl-who-vaccine-recommendation summarizes the WHO-recommended Northern
-Hemisphere influenza vaccine strains for each season represented in our
-analysis, organized by influenza A subtypes and influenza B lineages. These
-recommendations define the reference strains used for vaccine formulation in
-each season and provide context for interpreting assay strain selection and
-immunogenicity results across studies.
-
-::: {.landscape}
-```{r}
-#| label: tbl-who-vaccine-recommendation
-#| tbl-cap: |
-#|   WHO-recommended Northern Hemisphere influenza vaccine strains by season and subtype/lineage. The table lists the vaccine reference strains recommended by the World Health Organization (WHO) for each influenza season included in the analysis, stratified by influenza A subtypes (A/H1N1, A/H3N2) and B lineages (B/Victoria, B/Yamagata).
-
-readr::read_rds(here::here("results/manuscript/table-who-vaccine-recommendation.rds")) |>
-  flextable::autofit() |>
-  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
-
-```
-<!-- ::: -->
-<!-- ::: {.landscape} -->
 @tbl-study-assay-strains presents the assay strains used within each study, with
 rows corresponding to individual studies and columns corresponding to seasonal
-influenza subtypes/lineages. This table allows comparison of study-specific
-assay targets with WHO vaccine recommendations, highlighting concordance or
-differences between vaccine strains and laboratory assay strains across seasons.
+influenza subtypes/lineages.
 
+::: {.landscape}
 ```{r}
 #| label: tbl-study-assay-strains
 #| tbl-cap: |
@@ -869,8 +848,9 @@ knitr::include_graphics(
 ```
 
 @fig-ti-fitted-supp-spline-non-hai shows the corresponding linear versus natural
-cubic spline comparisons for models shown in `r function_tag(main_tags, "fig-ti-fitted-main-sigmoid-non-hai")`
-in the main text.
+cubic spline comparisons for models shown in 
+`r function_tag(main_tags, "fig-ti-fitted-main-sigmoid-non-hai")` in the main
+text.
 
 ```{r}
 #| label: fig-ti-fitted-supp-spline-non-hai
@@ -883,8 +863,9 @@ knitr::include_graphics(
 ```
 
 @fig-ti-fitted-supp-sigmoid-non-hai shows the corresponding linear versus
-natural cubic spline comparisons for models shown in `r function_tag(main_tags, "fig-ti-fitted-main-spline-non-hai")`
-in the main text.
+natural cubic spline comparisons for models shown in 
+`r function_tag(main_tags, "fig-ti-fitted-main-spline-non-hai")` in the main
+text.
 
 ```{r}
 #| label: fig-ti-fitted-supp-sigmoid-non-hai
@@ -895,26 +876,6 @@ knitr::include_graphics(
   here::here("results/manuscript/fig-pre-ti-fitted-lm-sigmoid-non-hai-supplement-1.png")
 )
 ```
-
-## Sigmoid parameters summary
-
-@tbl-ti-sigmoid-parameters shows sigmoid parameter estimates for all subsets
-(including those from natural cubic spline vs linear comparisons) shown in the
-main text.
-
-::: {.landscape}
-```{r}
-#| label: tbl-ti-sigmoid-parameters
-#| tbl-cap: |
-#|   The parameter estimates for sigmoid models for subsets shown in the main text.
-
-readr::read_rds(
-  here::here("results/manuscript/table-pre-ti-sigmoid-parameter-1.rds")
-) |>
-  flextable::autofit() |>
-  function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
-```
-:::
 
 ## Comparing model performance by CV RMSE across models and degrees of freedom
 
@@ -1214,7 +1175,6 @@ readr::read_rds(
   flextable::autofit() |>
   function_manuscript_fit_flextable_to_page(pgwidth = 9.75)
 ```
-
 ### LOD: Sample size patterns and agreement in nonlinear model contrasts
 
 ```{r}
@@ -1290,14 +1250,14 @@ summarizes the findings from the reliability sensitivity analysis.
 
 ### RC: Comparing linear and nonlinear models to evaluate PARE in HAI data
 
-@fig-ti-fitted-main-sigmoid-hai-0.8 to @fig-ti-fitted-main-spline-hai-0.9 show
+@fig-ti-fitted-main-sigmoid-hai-80 to @fig-ti-fitted-main-spline-hai-90 show
 fitted versus regression-calibration adjusted data with reliability of 0.8 and
 0.9, indicating assumptions decreasing measurement error for HAI examples.
 Most fits appear similar after adjusted, though the adjustment shifted the range
 of the data, this had minimal impacted adjusted CV RMSEs.
 
 ```{r}
-#| label: fig-ti-fitted-main-sigmoid-hai-0.8
+#| label: fig-ti-fitted-main-sigmoid-hai-80
 #| fig-cap: |
 #|   Sensitivity analysis (RC): Strong error variance with assumed reliability of 0.8. Patterns of PARE in HAI data comparing linear versus sigmoid fits against data. All other details as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1306,7 +1266,7 @@ knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigm
 ```
 
 ```{r}
-#| label: fig-ti-fitted-main-sigmoid-hai-0.9
+#| label: fig-ti-fitted-main-sigmoid-hai-90
 #| fig-cap: |
 #|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in HAI data comparing linear versus sigmoid fits against data. All other details as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1315,7 +1275,7 @@ knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigm
 ```
 
 ```{r}
-#| label: fig-ti-fitted-main-spline-hai-0.8
+#| label: fig-ti-fitted-main-spline-hai-80
 #| fig-cap: |
 #|   Sensitivity analysis (RC): Strong error variance with assumed reliability of 0.8. Patterns of PARE in HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1324,7 +1284,7 @@ knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spli
 ```
 
 ```{r}
-#| label: fig-ti-fitted-main-spline-hai-0.9
+#| label: fig-ti-fitted-main-spline-hai-90
 #| fig-cap: |
 #|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1348,12 +1308,12 @@ readr::read_rds(
 
 ### RC: Comparing linear and nonlinear models to evaluate PARE in non-HAI data
 
-@fig-ti-fitted-main-sigmoid-non-hai-0.8 to @fig-ti-fitted-main-spline-non-hai-0.9 show
+@fig-ti-fitted-main-sigmoid-non-hai-80 to @fig-ti-fitted-main-spline-non-hai-90 show
 fitted versus regression-calibration adjusted data with reliability of 0.8 and
 0.9, indicating assumptions decreasing measurement error for non-HAI examples.
 
 ```{r}
-#| label: fig-ti-fitted-main-sigmoid-non-hai-0.8
+#| label: fig-ti-fitted-main-sigmoid-non-hai-80
 #| fig-cap: |
 #|  Sensitivity analysis (RC): Strong error variance with assumed reliability of 0.8. Patterns of PARE in non-HAI data comparing linear versus sigmoid fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1362,7 +1322,7 @@ knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigm
 ```
 
 ```{r}
-#| label: fig-ti-fitted-main-sigmoid-non-hai-0.9
+#| label: fig-ti-fitted-main-sigmoid-non-hai-90
 #| fig-cap: |
 #|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in non-HAI data comparing linear versus sigmoid fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1371,7 +1331,7 @@ knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-sigm
 ```
 
 ```{r}
-#| label: fig-ti-fitted-main-spline-non-hai-0.8
+#| label: fig-ti-fitted-main-spline-non-hai-80
 #| fig-cap: |
 #|  Strong error variance with assumed reliability of 0.8. Patterns of PARE in non-HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"
@@ -1380,7 +1340,7 @@ knitr::include_graphics(here::here("results/manuscript/fig-pre-ti-fitted-lm-spli
 ```
 
 ```{r}
-#| label: fig-ti-fitted-main-spline-non-hai-0.9
+#| label: fig-ti-fitted-main-spline-non-hai-90
 #| fig-cap: |
 #|   Sensitivity analysis (RC): Moderate error variance with assumed reliability of 0.9. Patterns of PARE in non-HAI data comparing linear versus natural cubic spline fits against adjusted data. All other details are as described in @fig-ti-fitted-supp-spline-hai.
 #| out-width: "99%"

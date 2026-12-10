@@ -1,6 +1,8 @@
 ---
-title: "readme"
-output: html_document
+title: "readme: Modeling the influence of pre-existing titers on influenza vaccine responses across multiple human cohorts"
+output:
+  github_document:
+    html_preview: false
 date: "`r Sys.Date()`"
 editor_options: 
   markdown: 
@@ -9,11 +11,10 @@ editor_options:
 
 # About this project
 
-All data and code necessary for reproducing the results of. "Modeling
-the shape of influenza antibody responses dependent on pre-existing
-titers across multiple vaccination cohorts" are including in the GitHub
-repo. This project uses `renv` for dependency management and uses
-`targets` to implement the pipeline.
+All data and code necessary for reproducing the results of "Modeling the
+influence of pre-existing titers on influenza vaccine responses across multiple
+human cohorts" are included in the GitHub repo. This project uses `renv` for
+dependency management and uses `targets` to implement the pipeline.
 
 # Reproducing results
 
@@ -35,47 +36,33 @@ library.
 
 The second step is to run the `targets` pipeline.
 
-Because the full workflow is computationally intensive, we provide two
-options for reproducing the results:
-
-- `_targets.R`: Executes the main pipeline. Set object
-  `run_full_analysis` (line 1) as TRUE/FALSE. If TRUE, then it will run
-  the entire pipeline, including model fitting. This reproduces the full
-  analysis but requires substantial compute time. If FALSE, then it will
-  skip the model fitting step by loading pre-computed `.xz` model
-  objects, and then runs the remaining steps. This substantially reduces
-  computational burden.
+Run the combined workflow from the project root with:
 
 ```{r targets-full, eval = FALSE}
-targets::tar_make(script = "_targets.R")
+targets::tar_make()
 ```
 
-- `_targets_sensitivity.R`: Executes the sensitivity analysis. Set
-  object `run_full_analysis` (line 1) as TRUE/FALSE. If TRUE, then it
-  will run the entire pipeline, including model fitting. This reproduces
-  the full analysis but requires substantial compute time. If FALSE,
-  then it will skip the model fitting step by loading pre-computed `.xz`
-  model objects, and then runs the remaining steps. This substantially
-  reduces computational burden.
+It runs the primary analysis, regression-calibration sensitivity
+analyses, and LOD sensitivity analysis.
 
-```{r targets-compiled, eval = FALSE}
-targets::tar_make(script = "_targets_sensitivity.R")
-```
-
-Both pipelines share a common `_targets/` folder. All output files are
-written to the `results/` folder/subfolders.
+Set `run_full_analysis` in `_targets.R` to control model fitting for the primary
+and regression-calibration analyses. Set `run_full_lod_analysis` in
+`_targets_sensitivity.R` to control fitting for the LOD analysis. Set either
+switch to `TRUE` to fit the corresponding models or `FALSE` to reuse the
+precomputed model objects in results/output/. If those objects are missing, set
+the corresponding switch to `TRUE`.
 
 ### Performance notes
 
 This is a RAM and CPU intensive workflow. This analysis was run on a
 MacBook Pro (Apple M3 Max chip) with a 16-core CPU and 128 GB RAM, and
-took about an hour to run entirely. The estimated run-time will depend
+took about 3 hours to run entirely. The estimated run-time will depend
 on the processing power of your machine. Reproducibility tests on a
 Windows 11 machine took about 1.75 hours using a Dell Precision 5820
 Tower X-Series with Intel(R) Core i9-10900x CPU \@ 3.70 GHz with 10
 cores and 20 threads and 64 GB RAM. The reproducibility test utilized
 hyperthreads, resulting in 18 logical CPUs. All of the scripts used in
-the targets pipeline are stored in the folder 'R'.
+the targets pipeline are stored in the folder `R/`.
 
 ### Inspecting `targets` objects or functions
 
@@ -97,7 +84,7 @@ example:
 
 ```{r, eval = FALSE}
 targets::tar_load(pare_data)
-targets::tar_load(ti_data_preds)
+targets::tar_load(ti_data_preds_reliability_1)
 ```
 
 This loads the specified targets into the global environment, enabling
@@ -113,14 +100,6 @@ ad hoc exploration without re-running the full pipeline.
 
 
 ## Data preparation 
-#### [0-set-path.R](R/0-set-path.R){target="_blank"}
-
-- Set paths to various folders.
-
-```{r, eval = FALSE, echo = FALSE}
-rstudioapi::navigateToFile("R/0-set-path.R", line = 1) |> invisible()
-```
-
 #### [function_data_nest](R/0-function-data-nest.R){target="_blank"}
 
 - Nests data by study x assay x vaccine_type x season x strain.
@@ -146,12 +125,12 @@ rstudioapi::navigateToFile("R/0-function-data-strain.R", line = 1) |> invisible(
 rstudioapi::navigateToFile("R/4-function-manuscript-table-study-summary.R", line = 1) |> invisible()
 ```
 
-#### [function_table_strains](R/0-function-table-strains.R){target="_blank"}
+#### [function_table_strains](R/4-function-manuscript-table-strains.R){target="_blank"}
 
 - Creates a table of assay strains used across studies.
 
 ```{r, eval = FALSE, echo = FALSE}
-rstudioapi::navigateToFile("R/3-function-plot-distribution.R", line = 1) |> invisible()
+rstudioapi::navigateToFile("R/4-function-manuscript-table-strains.R", line = 1) |> invisible()
 ```
 
 #### [function_table_who_recommendation](R/4-function-manuscript-table-who-recommendations.R){target="_blank"}
@@ -170,7 +149,7 @@ rstudioapi::navigateToFile("R/4-function-manuscript-table-who-recommendations.R"
 rstudioapi::navigateToFile("R/4-function-manuscript-table-sample-pairs.R", line = 1) |> invisible()
 ```
 
-#### [function_table_gmt](R/3-function-csv-gmt.R){target="_blank"}
+#### [function_csv_gmt](R/3-function-csv-gmt.R){target="_blank"}
 
 - Computes geometric mean titers (GMTs) makes result table.
 
@@ -204,7 +183,7 @@ rstudioapi::navigateToFile("R/1-function-model-2-nls-preds.R", line = 1) |> invi
 rstudioapi::navigateToFile("R/1-function-model-3-lm-sigmoid-ncs.R", line = 1) |> invisible()
 ```
 
-#### [function_model_fit](R/1-function-model-4-orchestrate.R){target="_blank"}
+#### [function_model_orchestrate](R/1-function-model-4-orchestrate.R){target="_blank"}
 
 - Orchestrator for model fitting function.
 
@@ -296,28 +275,44 @@ rstudioapi::navigateToFile("R/3-function-csv-cv-rmse-summary.R", line = 1) |> in
 rstudioapi::navigateToFile("R/3-function-csv-posterior-rmse.R", line = 1) |> invisible()
 ```
 
-#### [function_table_posterior_delta](R/4-function-manuscript-table-posterior-delta.R){target="_blank"}
+#### [function_posterior_rmse_delta_summary](R/3-function-table-posterior-delta-summary.R){target="_blank"}
 
 - Creates posterior delta table.
 
 ```{r, eval = FALSE, echo = FALSE}
-rstudioapi::navigateToFile("R/4-function-manuscript-table-posterior-delta.R", line = 1) |> invisible()
+rstudioapi::navigateToFile("R/3-function-table-posterior-delta-summary.R", line = 1) |> invisible()
 ```
 
-#### [function_table_model_support](R/4-function-manuscript-table-model-support.R){target="_blank"}
+#### [function_table_model_support_all](R/4-function-manuscript-table-model-support-all.R){target="_blank"}
 
 - Creates model-support summary tables.
 
 ```{r, eval = FALSE, echo = FALSE}
-rstudioapi::navigateToFile("R/4-function-manuscript-table-model-support.R", line = 1) |> invisible()
+rstudioapi::navigateToFile("R/4-function-manuscript-table-model-support-all.R", line = 1) |> invisible()
 ```
 
-#### [function_table_sigmoid_parameter](R/3-function-manuscript-table-sigmoid-parameter.R){target="_blank"}
+#### [function_table_sigmoid_parameter](R/4-function-manuscript-table-sigmoid-parameter.R){target="_blank"}
 
 - Creates table of sigmoid model coefficients.
 
 ```{r, eval = FALSE, echo = FALSE}
-rstudioapi::navigateToFile("R/4-function-manuscript-table-sigmoid-parameter.R", line = 1)
+rstudioapi::navigateToFile("R/4-function-manuscript-table-sigmoid-parameter.R", line = 1) |> invisible()
+```
+
+#### [function_table_opt_df](R/4-function-manuscript-table-spline-degs.R){target="_blank"}
+
+- Summarizes the optimal spline degrees of freedom.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-table-spline-degs.R", line = 1) |> invisible()
+```
+
+#### [function_table_in_sample_metrics](R/4-function-manuscript-median-cv-rmse-in-sample.R){target="_blank"}
+
+- Prepare and saves (`save_in_sample_table()`) the in-sample performance summaries.
+
+```{r, eval = FALSE, echo = FALSE}
+rstudioapi::navigateToFile("R/4-function-manuscript-median-cv-rmse-in-sample.R", line = 1) |> invisible()
 ```
 
 ## Results figures
@@ -400,7 +395,7 @@ rstudioapi::navigateToFile("R/3-function-plot-cv-rmse.R", line = 233) |> invisib
 rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 1) |> invisible()
 ```
 
-#### [function_mark_empty_posterior_plot](R/3-function-plot-1-posterior-delta.R){target="_blank"}
+#### [function_mark_empty_posterior_plot](R/3-function-plot-posterior-delta.R){target="_blank"}
 
 - Tags a ggplot object with a custom class to explicitly mark it as representing empty posterior data.
 
@@ -440,7 +435,7 @@ rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 173) |>
 rstudioapi::navigateToFile("R/3-function-plot-posterior-delta.R", line = 273) |> invisible()
 ```
 
-#### [function_plot_spline_degs](R/3-function-manuscript-plot-spline-degs.R){target="_blank"}
+#### [function_plot_spline_degs](R/4-function-manuscript-plot-spline-degs.R){target="_blank"}
 
 - Filters and processes spline model summaries to visualize optimal degrees of freedom by study, assay, and vaccine type, producing and saving separate boxplot-based figures for HAI and non-HAI assays.
 

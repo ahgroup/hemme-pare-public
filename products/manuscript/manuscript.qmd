@@ -342,11 +342,13 @@ in our analysis. Participants who did not receive an influenza vaccine or were
 missing data for either pre- or post-vaccination time points were excluded from
 our analysis. A brief overview of the contributing studies is provided below;
 additional details can be found in the Supplemental Materials and the cited
-references for each study.
+references for each study. Assay strains and sample pair counts by study are
+shown in `r sub("Table ", "Tables ", function_tag(supp_tags, "tbl-study-assay-strains"))`-`r sub("^Supplemental Table ", "", function_tag(supp_tags, "tbl-sample-pairs"))`, respectively.
 
-HK pediatric trial [@cowling2019]: A randomized placebo-controlled trial in children in
-Hong Kong evaluating immunogenicity of SD-IIV and placebo, with HAI measured at
-~30 days post-vaccination (DPV), here limited to vaccinated participants.
+HK pediatric trial [@cowling2019]: A randomized placebo-controlled trial in
+children in Hong Kong evaluating immunogenicity of SD-IIV and placebo, with HAI
+measured at ~30 days post-vaccination (DPV), here limited to vaccinated
+participants.
 
 PIVOT [@cowling2020a]: A multi-season randomized trial in older adults in Hong
 Kong comparing multiple influenza vaccine platforms, with HAI and MN assessed
@@ -375,7 +377,7 @@ MN responses at 70 DPV.
 
 We stratified the data into subsets by study $\times$ assay $\times$ vaccine
 type $\times$ season $\times$ strain. Analysis subsets with fewer than eight
-observations were removed, and this led to 17 subsets being excluded.
+observations were removed, and this led to 17 subsets being excluded (`r function_tag(supp_tags, "tbl-dropped-subsets")`).
 
 ### Transforming titer variables
 
@@ -388,8 +390,8 @@ increasing dilutions to successive integers. For studies using a LLOD of 20,
 this transformation assigns undetected titers a value of 1 and titers at the
 LLOD a value of 2.
 
-For ELISA data, pre- and post-titers were transformed by dividing the inverse titer
-by 50 and then taking the log2.
+For ELISA data, pre- and post-titers were transformed by dividing the inverse
+titer by 50 and then taking the log2.
 
 We calculated the log-transformed titer increase by taking the log2 of the titer
 increase. Further details are provided in the Supplemental Materials.
@@ -404,8 +406,9 @@ the predictor and log2 titer increase as the outcome of interest.
 The linear regression model was used to evaluate whether the relationship
 between pre-vaccination antibodies and titer increase could be captured by a
 linear trend, while the sigmoid model allowed us to assess potential saturating
-effects, and the natural cubic spline allowed for maximal flexibility and the
-assessment of potential non-monotonic patterns. 
+effects. `r function_tag(supp_tags, "fig-sigmoid-parameter-impact")` illustrates
+how each parameter shapes the sigmoid curve. The natural cubic spline allowed
+for maximal flexibility and the assessment of potential non-monotonic patterns.
 
 The goal of this study was to compare the commonly used linear model with more
 flexible alternatives for describing the relationship between pre-titer and
@@ -457,9 +460,11 @@ as the broad criterion), and ii) a posterior probability less than 0.05 for
 $\Delta$ RMSE being greater than zero (referred to as the strict criterion).
 Since lower RMSEs are associated with better performance, negative values of
 $\Delta$ indicate the improved predictive performance of the nonlinear model
-relative to the linear model. In the Supplemental Materials, we additionally
-show a summary of linear models favored by strict criterion using posterior
-probability greater than 0.95 for $\Delta$ RMSE being greater than zero.
+relative to the linear model. We additionally show a summary of linear models
+favored by strict criterion using posterior probability greater than 0.95 for
+$\Delta$ RMSE being greater than zero in 
+`r sub("Table ", "Tables ", function_tag(supp_tags, "tbl-model-support-both-hai-lod-sens"))`-`r sub("^Supplemental Table ", "", function_tag(supp_tags, "tbl-model-support-both-mn-lod-sens"))` and
+`r sub("Table ", "Tables ", function_tag(supp_tags, "tbl-model-support-reliability-hai"))`-`r sub("^Supplemental Table ", "", function_tag(supp_tags, "tbl-model-support-reliability-non-hai"))`.
 
 ### Sensitivity analyses
 
@@ -478,8 +483,9 @@ context mathematical coupling influenced the relative predictive performance of
 linear, sigmoid, and natural cubic spline models in a regression-calibration
 sensitivity analysis [@chiolero2013; @nab2021]. Assuming pre-titer reliability
 of 0.80 and 0.90, we repeated the cross-validation analyses and evaluated the
-robustness of model-preference classifications relative to the primary analysis.
-Additional details are described in the Supplemental Materials.
+robustness of model-preference classifications relative to the primary analysis
+(`r function_tag(supp_tags, "tbl-median-variance-reliability")`). Additional
+details are described in the Supplemental Materials.
 
 ### Implementation
 
@@ -522,7 +528,8 @@ continuum of relationships rather than an exhaustive list of categories. Given
 the large number of subsets analyzed, we present representative examples to
 illustrate common trends observed in comparisons between linear and sigmoid
 models (and later linear and natural cubic spline models). Complete
-visualizations and tables for all subsets are available in the supplement.
+visualizations and tables for all subsets are available on [GitHub](https://github.com/ahgroup/hemme-pare-public) and
+[Zenodo](https://doi.org/10.5281/zenodo.20140923).
 
 In some subsets, the sigmoid model had an approximately linear shape
 (@fig-ti-fitted-main-sigmoid-hai, Panel A). These cases tended to correspond
@@ -641,8 +648,9 @@ relationships. To evaluate this, we compared linear and optimal degrees of
 freedom natural cubic spline models. The optimal natural cubic spline models
 most frequently used the lowest (2) degrees of freedom, accounting for `r hai_opt_df2` 
 of HAI fits, although higher-degree models were occasionally
-selected (`r function_tag(supp_tags, "tbl-ti-opt-df")`). We
-again saw the three general patterns reported above, and examples are shown in
+selected (`r function_tag(supp_tags, "tbl-ti-opt-df")` and 
+`r function_tag(supp_tags, "fig-ti-spline-df-hai")`). We again saw the three
+general patterns reported above, and examples are shown in
 @fig-ti-fitted-main-spline-hai.
 
 In some cases, the spline model took an approximately linear shape
@@ -807,15 +815,6 @@ non_hai_tot_sub_spl <- list(
       ~ as.numeric(stringr::str_extract(.x, "^\\d+"))
     )
   ) |> 
-  # dplyr::group_by(subtype)  |>
-  # dplyr::reframe(
-  #   assay = "Total",
-  #   subtype,
-  #  dplyr::across(
-  #    dplyr::contains("Spline"),
-  #     ~ sum(.x)
-  #  )
-  # ) |> 
   dplyr::distinct() |> 
    dplyr::mutate(
    dplyr::across(
@@ -836,9 +835,15 @@ elisa_opt_df2 <- n_percent_opt_df |>
 In a final evaluation, we compared linear and natural cubic spline models for
 the non-HAI assays. Like HAI comparisons, MN and ELISA subsets also most
 frequently selected the lowest degrees of freedom models, accounting for `r mn_opt_df2`
-and `r elisa_opt_df2` of MN and ELISA fits, respectively (`r function_tag(supp_tags, "tbl-ti-opt-df")`). 
-We again observed each of the patterns described above.
-@fig-ti-fitted-main-spline-non-hai shows examples for each.
+and `r elisa_opt_df2` of MN and ELISA fits, respectively (`r function_tag(supp_tags, "tbl-ti-opt-df")`
+and `r function_tag(supp_tags, "fig-ti-spline-df-non-hai")`)). We again observed
+each of the patterns described above. @fig-ti-fitted-main-spline-non-hai shows
+examples for each.
+
+`r function_tag(supp_tags, "tbl-cv-rmse")` reports CV RMSE for the linear,
+sigmoid and natural cubic splines with 2-6 degrees of freedom. 
+`r sub("Figure ", "Figures ", function_tag(supp_tags, "fig-ti-fitted-supp-spline-hai"))`-`r sub("^Supplemental Figure ", "", function_tag(supp_tags, "fig-ti-fitted-supp-sigmoid-non-hai"))` show
+complementary spline and sigmoid fits for the main-text examples.
 
 ```{r}
 #| label: fig-ti-fitted-main-spline-non-hai
@@ -866,7 +871,6 @@ respectively. The frequency of such cases varied across subtypes, with
 with ELISA largely accounting for these results. Notably, all but one B/Victoria
 ELISA subset favored the nonlinear model using this criterion.
 
-<!-- ## TODO -->
 Using the strict criterion, the natural cubic spline model was favored in
 `r non_hai_tot_spl |> dplyr::filter(assay == "Non-HAI") |> dplyr::pull(6)`
 subsets, with MN and ELISA accounting for `r non_hai_tot_spl |> dplyr::filter(assay == "MN") |> dplyr::pull(6)`
@@ -877,6 +881,11 @@ respectively. By subtype, with
 `r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "B/Victoria") |> dplyr::pull(6)` for B/Victoria, and
 `r non_hai_tot_sub_spl |> dplyr::filter(assay == "Non-HAI", subtype == "B/Yamagata") |>
 dplyr::pull(6)` for B/Yamagata, though were all attributable to ELISA subsets.
+
+`r function_tag(supp_tags, "tbl-posterior-delta")` summarizes posterior RMSEs and 
+`r sub("Figure ", "Figures ", function_tag(supp_tags, "fig-ti-diff-posterior-sigmoid-hai-main"))`-`r sub("^Supplemental Figure ", "", function_tag(supp_tags, "fig-ti-diff-posterior-spline-hai-main"))` show
+distributions posterior delta RMSEs for main-texts subsets. `r sub("Table ", "Tables ", function_tag(supp_tags, "tbl-median-cv-rmse-in-sample-hai"))`-`r sub("^Supplemental Table ", "", function_tag(supp_tags, "tbl-median-cv-rmse-in-sample-elisa"))` summarize
+cross-validated and in-sample model performance for HAI, MN, and ELISA.
 
 ```{r}
 #| label: tbl-model-support-spline-non-hai
@@ -925,8 +934,9 @@ that results were consistent with those of our primary analysis, with only
 limited evidence of nonlinear support. Relative to the primary analysis, a
 smaller percentage of nonlinear models were favored under the broad criterion
 for HAI subsets, while a slightly larger percentage were favored under the
-strict criterion for both HAI and MN subsets. Details are shown in the `r function_tag(supp_tags, "tbl-model-support-both-hai-lod-sens")` to 
-`r function_tag(supp_tags, "tbl-ti-model-support-primary-lod")`.
+strict criterion for both HAI and MN subsets. Details are shown in the 
+`r function_tag(supp_tags, "fig-ti-model-support-sens")` and 
+`r sub("Table ", "Tables ", function_tag(supp_tags, "tbl-model-support-both-hai-lod-sens"))`-`r sub("^Supplemental Table ", "", function_tag(supp_tags, "tbl-ti-model-support-primary-lod"))`
 
 To assess the impact of mathematical coupling between pre-titer and titer
 increase in the presence of measurement error, we conducted a regression
@@ -935,8 +945,10 @@ representing increasingly lower levels of measurement error. Overall, our
 findings were largely robust to reduced measurement reliability at the
 aggregated level, with the percentages of nonlinear models favored under the
 broad and strict criteria remaining within a few percentage points of the
-primary analysis in most cases. `r function_tag(supp_tags, "tbl-model-support-reliability-hai")` and `r function_tag(supp_tags, "tbl-model-support-reliability-non-hai")` summarize the findings from the
-reliability sensitivity analysis.
+primary analysis in most cases. `r sub("Figure ", "Figures ", function_tag(supp_tags, "fig-ti-fitted-main-sigmoid-hai-80"))`-`r sub("^Supplemental Figure ", "", function_tag(supp_tags, "fig-ti-fitted-main-spline-non-hai-90"))`
+show the regression-calibration fits for HAI and non-HAI assays. 
+`r sub("Table ", "Tables ", function_tag(supp_tags, "tbl-model-support-reliability-hai"))`-`r sub("^Supplemental Table ", "", function_tag(supp_tags, "tbl-model-support-reliability-non-hai"))`
+summarize the findings from the reliability sensitivity analysis.
 
 # Discussion
 
